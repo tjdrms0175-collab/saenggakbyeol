@@ -327,7 +327,9 @@
     updateSelectors();
     showToast(`${state.grade} 수준에 맞춰 쉽게 설명할게요!`);
   }
+  var usageTimer;
   function updateProgress() {
+    scheduleUsage104();
     const stars = $('#starTrack');
     stars.textContent = state.hintLevel === 0 ? '✦' : '⭐'.repeat(Math.min(state.hintLevel, 5)) + (state.hintLevel > 5 ? ' +' : '');
     stars.setAttribute('aria-label', `지금까지 힌트 ${state.hintLevel}회, 횟수 제한 없음`);
@@ -347,6 +349,8 @@
     document.querySelectorAll('.sample-prompt').forEach((btn) => { btn.disabled = state.busy; });
   }
   function resetConversation() {
+    window.speechSynthesis?.cancel();
+    window.AndroidVoice?.stopSpeaking?.();
     cancelAnswerScroll();
     stopListening();
 
@@ -408,6 +412,43 @@
       time.textContent = new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });
       content.appendChild(time);
       if (role === 'teacher' && message) {
+        const speechButton=document.createElement('button');
+        speechButton.type='button'; speechButton.className='answer-speech-button';
+        speechButton.textContent='🔊 답변 듣기';
+        speechButton.setAttribute('aria-pressed','false');
+        speechButton.addEventListener('click',()=>{
+          const native=window.AndroidVoice;
+          if(native && typeof native.speak==='function'){
+            const wasPlaying=speechButton.getAttribute('aria-pressed')==='true';
+            native.stopSpeaking();
+            document.querySelectorAll('.answer-speech-button').forEach(b=>{b.textContent='🔊 답변 듣기';b.setAttribute('aria-pressed','false');});
+            if(wasPlaying)return;
+            stopListening();
+            const id='tts_'+Date.now()+'_'+Math.random().toString(36).slice(2);
+            speechButton.dataset.nativeTts=id;
+            speechButton.textContent='■ 읽기 정지';speechButton.setAttribute('aria-pressed','true');
+            native.speak(message,id);return;
+          }
+          const synth=window.speechSynthesis;
+          if (!synth || !window.SpeechSynthesisUtterance) { showToast('이 기기에서 음성 읽기를 지원하지 않아요.'); return; }
+          const wasPlaying=speechButton.getAttribute('aria-pressed')==='true';
+          synth.cancel();
+          document.querySelectorAll('.answer-speech-button').forEach(b=>{b.textContent='🔊 답변 듣기'; b.setAttribute('aria-pressed','false');});
+          if (wasPlaying) return;
+          stopListening();
+          const utterance=new SpeechSynthesisUtterance(message);
+          utterance.lang='ko-KR'; utterance.rate=.9;
+          const korean=synth.getVoices().filter(v=>/^ko(?:[-_]|$)/i.test(v.lang)&&v.localService);
+          const chosen=korean.find(v=>/female|여성|유나|yuna|heami|sunhi/i.test(v.name))||korean[0];
+          if(!chosen){showToast('기기에 한국어 오프라인 음성을 설치해 주세요.');return;}
+          utterance.voice=chosen;
+          const finish=()=>{speechButton.textContent='🔊 답변 듣기'; speechButton.setAttribute('aria-pressed','false');};
+          utterance.onend=finish;
+          utterance.onerror=event=>{finish();if(!['canceled','interrupted'].includes(event.error))showToast('음성을 재생하지 못했어요. 기기의 한국어 음성 설정을 확인해 주세요.');};
+          speechButton.textContent='■ 읽기 정지'; speechButton.setAttribute('aria-pressed','true');
+          synth.speak(utterance);
+        });
+        content.appendChild(speechButton);
         const reportButton=document.createElement('button');
         reportButton.type='button'; reportButton.className='ai-report-button';
         reportButton.textContent='🚩 이 답변 신고';
@@ -663,7 +704,7 @@
     photoReviewInProgress = true;
     state.busy = true;
     updateProgress();
-    showToast('📷 사진 속 문제와 선택지를 읽고 있어요…');
+    showToast('📷 사진 속 글자, 도형과 표를 분석하고 있어요…');
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 75000);
     try {
@@ -675,7 +716,7 @@
       if (state.photo?.dataUrl!==imageDataUrl) return;
       photoReviewReady = {imageDataUrl,recognizedText:result.problem.trim()};
       $('#photoRecognizedText').value=result.problem.trim();
-      $('#photoReadWarning').textContent=result.warning || '문제 글자를 확인해 주세요.';
+      $('#photoReadWarning').textContent=result.warning || '문제와 도형·표 정보를 확인해 주세요.';
       openModal('photoReadModal');
     } catch (error) {
       if (error.name==='AbortError') showToast('사진 인식 시간이 길어졌어요. 잠시 후 다시 시도해 주세요.');
@@ -1353,6 +1394,20 @@
   $('#photoReadCloseBtn').addEventListener('click', cancelPhotoReview);
   $('#photoReadModal').addEventListener('click', event => { if (event.target.id==='photoReadModal') cancelPhotoReview(); });
   initializePwa();
+  window.addEventListener('native-tts-finished',event=>{
+    document.querySelectorAll('.answer-speech-button').forEach(b=>{if(b.dataset.nativeTts===event.detail){b.textContent='🔊 답변 듣기';b.setAttribute('aria-pressed','false');}});
+  });
+  async function refreshUsage104(){
+    const el=$('#usage104');if(!el)return;
+    try{const r=await fetch('/api/usage',{cache:'no-store'});const d=await r.json();
+      if(!r.ok){el.hidden=false;el.textContent='이용량 확인이 잠시 어려워요.';return;}
+      el.hidden=!d.enabled;if(!d.enabled)return;
+      el.textContent=`남은 질문: 오늘 ${d.dayRemaining}회 · 이번 주 ${d.weekRemaining}회 · 이번 달 ${d.monthRemaining}회 | 사진 ${d.photoRemaining}회`;
+    }catch{el.hidden=false;el.textContent='이용량을 확인하지 못했어요.';}
+  }
+  function scheduleUsage104(){clearTimeout(usageTimer);usageTimer=setTimeout(refreshUsage104,350);}
+  refreshUsage104();
+  window.addEventListener('focus',scheduleUsage104);
   // Keep the real composer visible above the IME, without moving or cloning inputs.
   const composer = $('#messageForm');
   const questionInput = $('#messageInput');
@@ -1397,7 +1452,7 @@
   $('#understoodBtn').addEventListener('click', markUnderstood);
   $('#newProblemBtn').addEventListener('click', () => { if (!state.busy) { resetConversation(); $('#messageInput').focus(); } });
   $('#photoMenuBtn').addEventListener('click', togglePhotoMenu);
-  $('#takePhotoBtn').addEventListener('click', startCameraCapture);
+  $('#takePhotoBtn').addEventListener('click', () => openDevicePhotoPicker(true));
   $('#choosePhotoBtn').addEventListener('click', () => openDevicePhotoPicker(false));
   $('#cameraSnapBtn').addEventListener('click', snapInAppCamera);
   $('#cameraCloseBtn').addEventListener('click', closeCameraCapture);

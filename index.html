@@ -102,6 +102,7 @@
           <div class="photo-preview" id="photoPreview" hidden>
             <img id="photoThumbnail" alt="첨부한 문제 사진 미리보기" /><span>문제 사진 첨부됨</span><button type="button" id="removePhotoBtn" aria-label="사진 삭제">×</button>
           </div>
+          <div id="usage104" class="voice-feedback" role="status" hidden></div>
           <form class="message-form" id="messageForm" autocomplete="off">
             <label class="sr-only" for="messageInput">선생님에게 보낼 질문</label>
             <textarea id="messageInput" rows="2" maxlength="1600" placeholder="모르는 문제를 여기 적어보세요! 😊" aria-label="질문 입력"></textarea>
@@ -237,8 +238,8 @@
   <div class="modal-backdrop" id="photoReadModal" hidden>
     <section class="modal photo-read-modal" role="dialog" aria-modal="true" aria-labelledby="photoReadTitle">
       <div class="modal-header"><div><span class="modal-eyebrow">촬영한 문제 확인</span><h2 id="photoReadTitle">🔎 사진에서 읽은 문제</h2></div><button type="button" class="close-modal" id="photoReadCloseBtn" aria-label="닫기">×</button></div>
-      <p class="modal-description">문제와 A·B·C·D 선택지가 모두 제대로 적혔나요? 틀린 부분은 직접 고쳐 주세요. 확인해야 힌트가 시작됩니다.</p>
-      <label class="field-label" for="photoRecognizedText">인식된 문제 문장과 보기</label>
+      <p class="modal-description">문제와 보기, 도형·표 정보가 사진과 일치하나요? 틀린 부분은 직접 고쳐 주세요. 확인해야 힌트가 시작됩니다.</p>
+      <label class="field-label" for="photoRecognizedText">인식된 문제 문장, 보기, 도형·표 정보</label>
       <textarea id="photoRecognizedText" class="photo-recognized-input" rows="8" maxlength="1600" spellcheck="false" aria-label="사진에서 읽은 문제를 수정하는 칸"></textarea>
       <p id="photoReadWarning" class="photo-read-warning" role="status"></p>
       <div class="photo-read-actions">

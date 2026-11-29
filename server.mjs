@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { runTutorFlow, runAnswerRevealFlow, TutorEngineError, HintQualityError, TUTOR_ENGINE_VERSION } from './tutor-engine.mjs';
 import { parsePhotoReading, PhotoReadError, PHOTO_READ_PROMPT } from './photo-reader.mjs';
 import { makeUsageStore, UsageStorageError } from './supabase-usage.mjs';
+import {quota104} from './quota104.mjs';
 import { submitAiReport, ReportStorageError, REPORT_REASONS } from './ai-report.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -64,6 +65,7 @@ function isProviderAllowed(provider) {
 // as a guardrail against accidentally consuming the server owner's quota.
 // This is not account-based billing or abuse-proof authentication.
 const usageStore = makeUsageStore();
+const quotaV104=quota104();
 const usageContext = new AsyncLocalStorage();
 function withUsageContext(req, task) {
   return usageStore ? usageContext.run(usageStore.clientId(req), task) : task();
@@ -121,6 +123,13 @@ function aiQuotaExceededHourly(req) {
 // RPC either reserves one unit or rejects it; never bill Gemini if DB is down.
 // Hourly throttling remains process-local and is not a user authentication.
 async function aiQuotaExceeded(req, kind='hint') {
+  if(quotaV104){
+    try{
+      if(!usageStore)throw new UsageStorageError();
+      const r=await quotaV104.call(usageStore.clientId(req),kind);
+      return r.ok?null:{error:'AI 사용량 보호 한도에 도달했어요. 남은 이용량을 확인해 주세요.',code:'PUBLIC_USAGE_LIMIT',reason:r.code,usage:r.usage,retryable:false};
+    }catch(e){return {error:'이용량 기록 서버를 확인해 주세요.',code:'USAGE_STORAGE_UNAVAILABLE',retryable:false,status:503};}
+  }
   if (!usageStore) return aiQuotaExceededLocal(req);
   const hourly=aiQuotaExceededHourly(req);
   if (hourly) return hourly;
@@ -144,7 +153,7 @@ async function aiQuotaExceeded(req, kind='hint') {
   }
 }
 
-const HINT_ENGINE_VERSION = 'v43-no-enrollment-code-' + TUTOR_ENGINE_VERSION;
+const HINT_ENGINE_VERSION = 'v104-no-enrollment-code-' + TUTOR_ENGINE_VERSION;
 const REQUIRED_HINTS = 5;
 // Per-problem successes: the browser cannot unlock answers by faking a hint counter.
 // Data stays in server memory and resets if Render starts a new instance.
@@ -355,6 +364,15 @@ let geminiDayCalls = 0;
 let geminiCallHour = '';
 let geminiHourCalls = 0;
 async function reserveGeminiCall(budget) {
+  if(quotaV104){
+    if((budget?.calls||0)>=GEMINI_MAX_CALLS_PER_OPERATION){const e=new TutorEngineError('AI 호출 보호 한도에 도달했어요.',429);e.retryable=false;e.code='APP_BUDGET_LIMIT';throw e;}
+    try{
+      const id=usageContext.getStore();if(!id)throw new UsageStorageError();
+      const r=await quotaV104.call(id,'api');
+      if(!r.ok){const e=new TutorEngineError('AI 호출 보호 한도에 도달했어요.',429);e.retryable=false;e.code='APP_BUDGET_LIMIT';throw e;}
+      if(budget)budget.calls=(budget.calls||0)+1;return;
+    }catch(e){if(e instanceof TutorEngineError)throw e;const err=new TutorEngineError('이용량 보호 설정 또는 저장 서버를 확인해 주세요.',503);err.code='USAGE_STORAGE_UNAVAILABLE';err.retryable=false;throw err;}
+  }
   const now = new Date().toISOString();
   const day = now.slice(0,10);
   const hour = now.slice(0,13);
@@ -789,7 +807,7 @@ async function readProblemPhoto(req,res) {
   try {
     const raw=await requestGeminiInOrder({provider:'gemini',model:GEMINI_MODELS[0],key,
       stage:'photo-read',instructions:PHOTO_READ_PROMPT,costBudget:{calls:0},
-      payload:{task:'transcribe_question_and_all_choices',no_solution:true},imageDataUrl:img});
+      payload:{task:'read_full_image_question_choices_and_visual_context',no_solution:true},imageDataUrl:img});
     const reading=parsePhotoReading(raw);
     return json(res,200,{...reading,source:'image-recognition'});
   } catch (e) {
@@ -813,6 +831,12 @@ const STATIC = new Map([
   ['/icon-maskable-512.png', ['icon-maskable-512.png', 'image/png']],
   ['/apple-touch-icon.png', ['apple-touch-icon.png', 'image/png']],
 ]);
+let activeAI=0;
+async function runLimited(req,res,task){
+  if(!quotaV104)return withUsageContext(req,task);
+  if(activeAI>=5)return json(res,429,{error:'현재 AI 요청이 많아요. 잠시 후 다시 시도해 주세요.',code:'PUBLIC_USAGE_LIMIT',retryable:false});
+  activeAI++;try{return await withUsageContext(req,task);}finally{activeAI--;}
+}
 const server = http.createServer(async (req, res) => {
   applySecurityHeaders(res);
   let url;
@@ -825,13 +849,18 @@ const server = http.createServer(async (req, res) => {
     if (!isJsonPost(req)) return json(res,415,{error:'JSON 요청만 지원해요.'});
   }
   // Compatibility for old, cached app versions: no login is required.
+  if(url.pathname==='/api/usage' && req.method==='GET'){
+    if(!quotaV104)return json(res,200,{enabled:false,adsEnabled:false});
+    try{if(!usageStore)throw new UsageStorageError();const r=await quotaV104.call(usageStore.clientId(req),'status');return json(res,200,{enabled:true,...r.usage,adsEnabled:false});}
+    catch(e){return json(res,503,{enabled:false,adsEnabled:false,error:'이용량 기록 서버를 확인해 주세요.'});}
+  }
   if (url.pathname === '/api/session' && req.method === 'GET') {
     return json(res, 200, { locked:false, authenticated:true });
   }
   if (url.pathname === '/api/login' && req.method === 'POST') {
     return json(res, 200, { ok:true, loginRemoved:true });
   }
-  if (url.pathname === '/api/photo/read' && req.method === 'POST') return withUsageContext(req,()=>readProblemPhoto(req,res));
+  if (url.pathname === '/api/photo/read' && req.method === 'POST') return runLimited(req,res,()=>readProblemPhoto(req,res));
   if (url.pathname === '/api/health' && req.method === 'GET') return json(res, 200,
     process.env.NODE_ENV === 'test'
       ? {ok:true, version:HINT_ENGINE_VERSION, persistentUsage:!!usageStore, apiProviders:Object.keys(API_PROVIDERS), aiConfigured:!!process.env.GEMINI_API_KEY}
@@ -919,7 +948,7 @@ const server = http.createServer(async (req, res) => {
       return json(res,200,{ok:true,pinChanged:true,pinScope:'this-device'});
     } catch (e) { return json(res,e.status||400,{error:e.message}); }
   }
-  if (url.pathname === '/api/answer/reveal' && req.method === 'POST') {
+  if (url.pathname === '/api/answer/reveal' && req.method === 'POST') return runLimited(req,res,async()=>{
     if (!sameOrigin(req)) return json(res,403,{error:'허용되지 않은 요청이에요.'});
     let body;
     try { body=JSON.parse(await readBody(req)); } catch (_) { return json(res,400,{error:'입력 정보를 확인해 주세요.'}); }
@@ -951,14 +980,14 @@ const server = http.createServer(async (req, res) => {
       return json(res,200,{...result,requiredHints:REQUIRED_HINTS,
         ...(process.env.NODE_ENV==='test' && provider==='gemini' ? {geminiRoute:geminiRouteInfo()} : {})});
     } catch (e) { return json(res,e.status||502,{error:e instanceof TutorEngineError ? e.message:'정답을 정확히 검증하지 못했어요. 잠시 후 다시 시도해 주세요.'}); }
-  }
+  });
   if (url.pathname === '/api/tutor') {
     if (req.method !== 'POST') return json(res, 405, { error: 'POST만 지원해요.' });
     // Same-site browser request; allow local CLI testing with no Origin header.
     if (!sameOrigin(req)) {
       return json(res, 403, { error: '허용되지 않은 출처예요.' });
     }
-    return withUsageContext(req,()=>tutor(req,res));
+    return runLimited(req,res,()=>tutor(req,res));
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: '지원하지 않는 요청이에요.' });
   const entry = STATIC.get(url.pathname);

@@ -274,3 +274,6 @@
 .ai-report-modal .provider-select{margin-bottom:8px}
 .privacy-footnote a,.page-footer a{color:#6b5fba;text-decoration:underline;text-underline-offset:2px}
 .page-footer a{margin-left:10px}
+
+.answer-speech-button { display:inline-flex; align-items:center; min-height:36px; margin:4px 8px 4px 0; padding:6px 12px; border:1px solid #c4b5fd; border-radius:10px; background:#fff; color:#4338ca; font:inherit; font-size:13px; cursor:pointer; }
+.answer-speech-button[aria-pressed="true"] { background:#ede9fe; }
