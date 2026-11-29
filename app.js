@@ -1,3 +1,4 @@
+import {validateVisual,renderVisual} from './visual-hints.mjs';
 'use strict';
 
 /* 생각별: children-first demo; no SDK or external resources required. */
@@ -367,7 +368,7 @@
     $('#welcomeCard').hidden = false;
     updateProgress();
   }
-  function addMessage(role, message, { photo = false, loading = false, focus = '' } = {}) {
+  function addMessage(role, message, { photo = false, loading = false, focus = '', visual = null } = {}) {
     $('#welcomeCard').hidden = true;
     const box = document.createElement('div');
     box.className = `chat-message ${role}`;
@@ -403,6 +404,7 @@
       }
       if (message) bubble.appendChild(document.createTextNode(message));
     }
+    if (!loading && visual) { const drawing=renderVisual(document,visual,message); if(drawing) bubble.appendChild(drawing); }
     content.appendChild(bubble);
     // Keep problem analysis as internal tutor context, not a learner-facing bubble.
     // The user sees the hint only, freeing space on mobile.
@@ -714,7 +716,14 @@
       if (!response.ok) throw Error(result.error || `사진 인식 오류 (${response.status})`);
       if (!result.problem || result.problem.trim().length<12) throw Error('사진에서 문제를 충분히 읽지 못했어요. 다시 촬영해 주세요.');
       if (state.photo?.dataUrl!==imageDataUrl) return;
-      photoReviewReady = {imageDataUrl,recognizedText:result.problem.trim()};
+      photoReviewReady = {imageDataUrl,recognizedText:result.problem.trim(),visual:validateVisual(result.visualData)};
+      const preview=$('#visualReviewPreview');preview.replaceChildren();
+      const drawing=renderVisual(document,photoReviewReady.visual,'',true);
+      if(drawing)preview.append(drawing);
+      $('#visualReviewChoice').hidden=!drawing;
+      $('#visualReviewConfirmed').checked=false;
+      $('#visualReviewConfirmed').disabled=false;
+      $('#visualReviewOriginal').src=imageDataUrl;
       $('#photoRecognizedText').value=result.problem.trim();
       $('#photoReadWarning').textContent=result.warning || '문제와 도형·표 정보를 확인해 주세요.';
       openModal('photoReadModal');
@@ -731,6 +740,8 @@
   }
   function cancelPhotoReview() {
     photoReviewReady=null;
+    $('#visualReviewOriginal').removeAttribute('src');
+    $('#visualReviewPreview').replaceChildren();
     closeModal('photoReadModal',{restoreFocus:false});
   }
   function confirmPhotoReview() {
@@ -739,9 +750,12 @@
       showToast('사진이 변경됐어요. 다시 인식해 주세요.'); return;
     }
     if (accepted.length<12) { showToast('문제 문장을 확인하거나 고쳐 주세요.'); return; }
+    const visual=accepted===photoReviewReady.recognizedText && $('#visualReviewConfirmed').checked ? photoReviewReady.visual : null;
     photoReviewReady=null;
     closeModal('photoReadModal',{restoreFocus:false});
-    sendMessage(accepted,{photoReviewed:true});
+    $('#visualReviewOriginal').removeAttribute('src');
+    $('#visualReviewPreview').replaceChildren();
+    sendMessage(accepted,{photoReviewed:true,visual});
   }
   async function getLiveHint(photoDataUrl, attemptText = '', recheck = false) {
     const result = await requestTutorWithReconnect({
@@ -757,7 +771,7 @@
       hintCount:Number.isInteger(result.hintCount)?result.hintCount:state.hintLevel,
       usedModel:typeof result.model==='string'?result.model:'', geminiRoute:result.geminiRoute||null };
   }
-  async function sendMessage(text, { fromHintButton = false, fromRecheck = false, photoReviewed = false } = {}) {
+  async function sendMessage(text, { fromHintButton = false, fromRecheck = false, photoReviewed = false, visual = null } = {}) {
     if (state.busy) return;
     cancelAnswerScroll();
     const typed = (text || '').trim().slice(0, 1600);
@@ -786,7 +800,7 @@
     }
     isNew=!state.active;
     if (isNew) makeProblem(typed, !!uploadedImage);
-    if (photoReviewed && state.active) state.active.photoReviewed=true;
+    if (photoReviewed && state.active) { state.active.photoReviewed=true; state.active.visual=validateVisual(visual); }
     if (uploadedImage && state.active) state.active.photoDataUrl = uploadedImage; // kept only in memory for next hints
     if (!isNew && uploadedImage && typed && state.active.question === '사진으로 올린 문제') {
       updateRecord({ question: typed });
@@ -822,7 +836,7 @@
       }
       showGeminiRouteNotice(reply);
       pending.remove();
-      visibleReply = addMessage('teacher', reply.hint, { focus: reply.problemFocus });
+      visibleReply = addMessage('teacher', reply.hint, { focus: reply.problemFocus, visual: state.active?.visual });
       state.messages.push({ role: 'assistant', content: reply.hint });
       const record = state.records.find((r) => r.id === state.active?.id);
       if (attemptText && record) {
@@ -1064,6 +1078,7 @@
     $('#photoInput').value = '';
     $('#cameraInput').value = '';
     closePhotoMenu();
+    if ($('#voiceFeedback').textContent.includes('사진이 첨부됐어요')) voiceNotice('🎤 마이크를 누르면 질문을 글자로 바꿀 수 있어요.');
   }
   function resetParentSession() {
     parentVerifiedPin = null;
@@ -1389,6 +1404,7 @@
   }
 
   document.querySelectorAll('[data-grade]').forEach((button) => button.addEventListener('click', () => changeGrade(button.dataset.grade)));
+  $('#photoRecognizedText').addEventListener('input',()=>{ $('#visualReviewConfirmed').checked=false; $('#visualReviewConfirmed').disabled=$('#photoRecognizedText').value.trim()!==photoReviewReady?.recognizedText; });
   $('#photoReadConfirmBtn').addEventListener('click', confirmPhotoReview);
   $('#photoReadCancelBtn').addEventListener('click', cancelPhotoReview);
   $('#photoReadCloseBtn').addEventListener('click', cancelPhotoReview);

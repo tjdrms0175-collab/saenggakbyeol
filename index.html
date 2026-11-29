@@ -12,7 +12,7 @@
   <meta name="description" content="자세한 힌트와 정답 확인으로 스스로 풀게 돕는 초등학생용 AI 선생님" />
   <title>생각별 ✨ | AI 홈 과외 선생님</title>
   <link rel="stylesheet" href="./styles.css" />
-  <script defer src="./app.js"></script>
+  <script type="module" src="./app.js"></script>
 </head>
 <body>
   <div class="background-blob blob-a" aria-hidden="true"></div>
@@ -241,6 +241,9 @@
       <p class="modal-description">문제와 보기, 도형·표 정보가 사진과 일치하나요? 틀린 부분은 직접 고쳐 주세요. 확인해야 힌트가 시작됩니다.</p>
       <label class="field-label" for="photoRecognizedText">인식된 문제 문장, 보기, 도형·표 정보</label>
       <textarea id="photoRecognizedText" class="photo-recognized-input" rows="8" maxlength="1600" spellcheck="false" aria-label="사진에서 읽은 문제를 수정하는 칸"></textarea>
+      <details class="visual-original"><summary>원본 사진 보기</summary><img id="visualReviewOriginal" alt="첨부한 원본 문제 사진"></details>
+      <div id="visualReviewPreview"></div>
+      <label id="visualReviewChoice" class="visual-review-choice" hidden><input type="checkbox" id="visualReviewConfirmed"> 다시 그린 그림이 원본과 같아요. 시각 힌트를 사용할게요.</label>
       <p id="photoReadWarning" class="photo-read-warning" role="status"></p>
       <div class="photo-read-actions">
         <button type="button" id="photoReadCancelBtn" class="photo-read-cancel">다시 촬영할게요</button>
