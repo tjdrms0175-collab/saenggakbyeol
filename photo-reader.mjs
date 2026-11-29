@@ -17,7 +17,10 @@ function embeddedVisual(value){
 }
 function sourceFacts(v){if(!v)return '';switch(v.type){
  case 'table':return v.rows.map((row,i)=>`${i+1}행: ${row.map((cell,j)=>cell+(v.colors[i][j]==='none'?'':`(${v.colors[i][j]})`)).join(', ')}`).join('\n');
- case 'objects':return v.groups.map(g=>`${g.label}: ${g.items.map(x=>`${x.color} ${x.count}개`).join(', ')}`).join('; ');
+ case 'objects':return v.groups.map(g=>`${g.label}: ${g.items.map(x=>`${x.color} ${x.count}개${x.crossed?'(제외 표시)':''}`).join(', ')}`).join('; ');
+ case 'triangle_height':return `삼각형의 밑변 ${v.base}, 높이 ${v.height}, 높이는 밑변과 수직`;
+ case 'ruler':return v.items.map(x=>`${x.label}: 자의 ${x.start}~${x.end}cm 눈금`).join('; ');
+ case 'pie_chart':return v.items.map(x=>`${x.label}: ${x.percent}%`).join('; ');
  case 'fraction':return `원본의 ${v.shape==='circle'?'원':'막대'}는 ${v.parts}등분, 색칠 ${v.shaded}조각`;
  case 'fraction_compare':return v.items.map((f,i)=>`${f.label||i+1}: ${sourceFacts(f)}`).join('; ');
  case 'clock':return `원본 바늘 위치: 짧은 바늘 ${v.hour}시 방향에서 ${v.minute}/60만큼 진행, 긴 바늘은 12에서 시계방향 ${v.minute}분 눈금`;
@@ -28,6 +31,27 @@ function sourceFacts(v){if(!v)return '';switch(v.type){
  default:return '';
  }}
 function cleanObservation(value){return clean(value,4000).split(/\bvisual_data\s*[:：]|\bprivate_final_answer\b|(?:^|\n)\s*(?:정답|풀이|해설|(?:이상적인\s*)?\d*\s*차?\s*힌트)\s*[:：]/i)[0].trim().slice(0,1000);}
+// Recover only from explicitly transcribed conditions. These are labelled as examples, not exact redraws.
+export function repairVisual(v,problem,observation=''){
+ const text=problem.replace(/\s+/g,' '), context=observation.replace(/\s+/g,' ');
+ const number=x=>Number(x);
+ if(/색종이|리본|막대.*길이|길이.*비교/.test(text)&&/cm|센티미터|자[의로를 ]|눈금/.test(text+' '+context)&&!/(?:막대|꺾은선)그래프/.test(text)){
+  // Never reinterpret a ruler as a chart or reuse guessed chart heights.
+  return v?.type==='ruler'?v:null;
+ }
+ if(/삼각형.*넓이/.test(text)&&! /직각삼각형.*(?:ABC|ㄱㄴㄷ)/.test(context)){
+  if(v?.type==='triangle_height')return v;
+  const facts=text+' '+context, base=facts.match(/밑변(?:의 길이)?(?:은|는|이|가|:|\s)*([0-9]+(?:\.[0-9]+)?)\s*(cm|mm|m)/), height=facts.match(/높이(?:는|가|:|\s)*([0-9]+(?:\.[0-9]+)?)\s*(cm|mm|m)/);
+  if(base&&height)return validateVisual({type:'triangle_height',base:base[1]+base[2],height:height[1]+height[2],foot:40,color:/녹색|연두색|초록색/.test(context)?'green':'none',schematic:true});
+ }
+ const balloon=text.match(/풍선(?:이|은|을)?\s*(\d+)개\s*있었는데\s*(?:그중|그 중)?\s*(\d+)개가\s*터졌/);
+ if(balloon){const n=number(balloon[1]),m=number(balloon[2]);if(n>=1&&n<=60&&m>=1&&m<=n){if(v?.type==='objects'&&v.object==='balloon'&&v.groups.flatMap(g=>g.items).reduce((a,x)=>a+x.count,0)===n&&v.groups.flatMap(g=>g.items).filter(x=>x.crossed).reduce((a,x)=>a+x.count,0)===m)return v;const c=v?.type==='objects'?v.groups[0]?.items[0]?.color:'purple';const items=[...(n>m?[{color:c||'purple',count:n-m}]:[]),{color:'gray',count:m,crossed:true}];return validateVisual({type:'objects',object:'balloon',groups:[{label:'풍선',columns:v?.groups?.[0]?.columns??5,items}],schematic:true});}}
+ const each=text.match(/(?:접시마다|한 접시에|접시 하나에)\s*(과자|쿠키)(?:가|는|를)?\s*(\d+)개씩/), plates=text.match(/접시(?:가)?\s*(\d+)개/);
+ if(each&&plates){const per=number(each[2]),count=number(plates[1]);if(per>=1&&count>=1&&count<=12&&per<=20&&per*count<=120){if(v?.type==='objects'&&v.groups.length===count&&v.groups.every(g=>g.items.reduce((a,x)=>a+x.count,0)===per))return v;return validateVisual({type:'objects',object:'cookie',groups:Array.from({length:count},(_,i)=>({label:`접시 ${i+1}`,columns:Math.min(3,per),items:[{color:'orange',count:per}]})),schematic:true});}}
+ const add=text.match(/(연필|사과|공|구슬)\s*(\d+)(?:자루|개)에\s*\1\s*(\d+)(?:자루|개)를\s*더/);
+ if(add&&!v){const n=number(add[2]),m=number(add[3]);if(n>=1&&m>=1&&n<=60&&m<=60&&n+m<=120)return validateVisual({type:'objects',object:({연필:'pencil',사과:'apple',공:'ball',구슬:'ball'})[add[1]],groups:[{label:'처음',columns:Math.min(n,5),items:[{color:'blue',count:n}]},{label:'더 받은',columns:Math.min(m,5),items:[{color:'yellow',count:m}]}],schematic:true});}
+ return v;
+}
 export function parsePhotoReading(raw) {
   let parsed;
   try {
@@ -48,9 +72,14 @@ export function parsePhotoReading(raw) {
   }
   // Keep literal problem text, but omit separately transcribed picture descriptions from the child view.
   let displayProblem=problem.split('\n').filter(l=>!/^\s*\((?:[㉠-㉻ㄱ-ㅎ]\s*)?(?:바구니\s*그림|도형\s*이미지|그림\s*설명|그래프\s*설명)\s*[:：]/.test(l)).join('\n').trim();
-  const visualData=parsed.confidence==='low'?null:(validateVisual(parsed.visual_data)||embeddedVisual(parsed.visual_context)||embeddedVisual(parsed.full_text)||tableFromText(problem+'\n'+cleanObservation(parsed.visual_context)));
+  const observation=cleanObservation(parsed.visual_context);
+  const candidate=validateVisual(parsed.visual_data)||embeddedVisual(parsed.visual_context)||embeddedVisual(parsed.full_text)||tableFromText(problem+'\n'+observation);
+  const visualData=parsed.confidence==='low'?null:repairVisual(candidate,problem,observation);
+  const rejectedChart=!visualData&&['bar_chart','line_chart'].includes(candidate?.type)&&/색종이|리본|길이.*비교/.test(problem);
+  if(rejectedChart){problem=problem.replace(/\[(?:그림|도형|표|그래프)\s*(?:설명|이미지)?\s*[:：][^\]\n]*\]/g,'').trim();}
+  displayProblem=displayProblem.replace(/\[(?:그림|도형|표|그래프)\s*(?:설명|이미지)?\s*[:：][^\]\n]*\]/g,'').replace(/\n{3,}/g,'\n\n').trim();
   if(['bar_chart','line_chart'].includes(visualData?.type))displayProblem=displayProblem.split('\n').filter(l=>!/^\s*\d+(?:\.\d+)?\s*$/.test(l)).join('\n');
-  const visual=[sourceFacts(visualData),cleanObservation(parsed.visual_context)].filter(Boolean).join('\n').slice(0,1000);
+  const visual=[sourceFacts(visualData),rejectedChart?'자의 눈금과 색종이 길이를 원본 사진에서 직접 확인하도록 유도하세요. 확인되지 않은 수치는 사용하지 마세요.':observation].filter(Boolean).join('\n').slice(0,1000);
   const visualHeader='\n[도형·표·그림에서 확인한 정보]\n';
   const visualRoom=Math.max(0,1600-problem.length-visualHeader.length);
   if (visual && visualRoom) problem+=visualHeader+visual.slice(0,visualRoom);
@@ -58,7 +87,7 @@ export function parsePhotoReading(raw) {
   const hasQuestion=parsed.has_question!==false && (question.length>=8 || problem.length>=20);
   if (!hasQuestion || problem.length<12) throw new PhotoReadError('사진에서 문제 문장을 충분히 읽지 못했어요. 글자가 선명하도록 다시 촬영해 주세요.');
   const multipleChoice=options.length>=2 || (parsed.multiple_choice===true && (options.length>0 || /(?:고르세요|고르시오|선택하세요|선택하시오|객관식|보기에서)/.test(displayProblem))) || /(?:^|\n)\s*(?:A[.)]|①)\s*\S.*\n\s*(?:B[.)]|②)\s*\S/m.test(displayProblem);
-  const warning=visualTruncated ? '도형·표 정보가 길어 일부를 표시하지 못했어요. 사진과 비교하여 중요한 정보를 입력해 주세요.' : multipleChoice && options.length<2
+  const warning=rejectedChart ? '자의 눈금을 정확하게 다시 그리지 못했어요. 원본 사진에서 길이를 확인해 주세요.' : visualData?.schematic ? '문제에 적힌 조건으로 만든 예시 그림이에요. 원본과 비교해 주세요.' : visualTruncated ? '도형·표 정보가 길어 일부를 표시하지 못했어요. 사진과 비교하여 중요한 정보를 입력해 주세요.' : multipleChoice && options.length<2
     ? '객관식 보기 일부가 빠졌을 수 있어요. 사진과 비교해 직접 고쳐 주세요.'
     : parsed.confidence==='low'
       ? '사진 글자가 흐릿할 수 있어요. 인식된 문장을 꼭 확인해 주세요.'
@@ -83,5 +112,9 @@ visual_data는 별도의 JSON 필드입니다. full_text, question, visual_conte
 - 수직선: {"type":"number_line","labels":["0","1","□","3"],"marked":[1]}. 등간격만, 빈칸 그대로.
 - 막대/꺾은선 그래프: {"type":"bar_chart","labels":["월","화","수"],"values":[3,5,2],"min":0,"max":8,"step":1,"unit":"권"}. line_chart도 같은 형식. 모든 눈금/항목/값이 분명해야 하며 막대는 0부터 시작하는 단일 계열만. 누락되거나 미지의 값은 추정하지 말고 null.
 - 평면 단일 다각형/복합 L자 도형: {"type":"polygon","points":[[0,0],[100,0],[100,44],[60,44],[60,100],[0,100]],"edges":[{"index":0,"label":"10cm"},{"index":1,"label":"4cm"},{"index":2,"label":"4cm"},{"index":4,"label":"6cm"},{"index":5,"label":"9cm"}],"rightAngles":[],"color":"green"}. points는 0~100 안의 꼭짓점을 실제 순서대로, edges의 index는 시작 꼭짓점 번호(0부터), 실제 적힌 길이만. rightAngles는 원본에서 직각 표시가 명시된 꼭짓점만. 숨겨진 변 길이, 분할선, 넓이 계산 금지. 비율을 보존해서 그릴 수 없거나 여러 도형/내부 선이 중요하면 null.
+- 삼각형의 밑변과 높이(점선/직각 표시 포함): {"type":"triangle_height","base":"10cm","height":"6cm","foot":35,"color":"green"}. 밑변 왼쪽 끝 0, 오른쪽 끝 100 기준 수선의 발 위치를 관찰. 밑변과 높이는 사진의 표시값만. 높이가 삼각형 밖에 있거나 불분명하면 null. 내부 높이선이 있는 삼각형은 polygon 대신 이 형식.
+- 자로 길이 비교: {"type":"ruler","max":8,"step":0.2,"items":[{"label":"파란색","color":"blue","start":0,"end":6},{"label":"분홍색","color":"pink","start":0,"end":4}]}. 그림의 실제 눈금과 시작/끝 위치를 읽고, 막대그래프로 바꾸지 마세요. 눈금이 불명확하면 null. 숫자와 색상은 예시가 아닌 사진에 있는 값만 사용.
+- 터진 풍선/지운 사물: objects의 object는 balloon/pencil도 지원. 지워진 사물은 items의 별도 항목에 "crossed":true를 표시하고 원래 개수와 제외 개수를 보존. 접시 묶음은 접시별 group을 반드시 생성.
+- 원그래프: {"type":"pie_chart","items":[{"label":"수학","color":"blue","percent":35},{"label":"국어","color":"green","percent":65}]}. 사진에 표시된 모든 비율의 합이 100인 경우만. 비율 계산으로 빈칸 채우지 않음.
 - 직육면체: {"type":"cuboid","width":"8cm","depth":"5cm","height":"6cm"}. 실제 표시된 세 길이만. 부피, 겉넓이, 계산식 금지.
 위 예시는 형식 설명일 뿐 실제 사진과 다르면 사용하지 마세요. 복잡한 그림, 미지원 형식, 또는 확신이 없으면 visual_data:null. 원본과 다른 임의의 그림을 만들지 마세요. 객관식이 아니면 options는 빈 배열, multiple_choice는 false로 반환하세요. confidence는 high/medium/low 중 하나입니다.`;

@@ -726,6 +726,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       $('#visualReviewChoice').hidden=!drawing;
       $('#visualReviewConfirmed').checked=false;
       $('#visualReviewConfirmed').disabled=false;
+      const reviewLabel=$('#visualReviewConfirmed').nextElementSibling; if(reviewLabel)reviewLabel.textContent=photoReviewReady.visual?.schematic?'예시 그림이 문제의 조건과 맞아요. 시각 힌트를 사용할게요.':'다시 그린 그림이 원본과 같아요. 시각 힌트를 사용할게요.';
       $('#visualReviewOriginal').src=imageDataUrl;
       $('#photoRecognizedText').value=photoReviewReady.recognizedText;
       $('#visualReviewOriginal').closest('details').open=!drawing;
@@ -844,6 +845,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       pending.remove();
       visibleReply = addMessage('teacher', reply.hint, { focus: reply.problemFocus, visual: state.active?.visual });
       if(state.active?.photoReviewed && !state.active.visual)appendOriginalPhoto(visibleReply,state.active.photoDataUrl);
+      else if(state.active?.photoReviewed && state.active.visual?.schematic)appendOriginalPhoto(visibleReply,state.active.photoDataUrl);
       state.messages.push({ role: 'assistant', content: reply.hint });
       const record = state.records.find((r) => r.id === state.active?.id);
       if (attemptText && record) {
@@ -940,7 +942,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   }
   // The 105 Android wrapper already supports native ACTION_IMAGE_CAPTURE.
   // Prefer it to WebView getUserMedia (which may select an ultrawide sensor).
-  function openPreferredCamera(){if(window.AndroidVoice){openDevicePhotoPicker(true);return;}startCameraCapture();}
+  function openPreferredCamera(){closePhotoMenu();if(state.busy)return;if(window.AndroidVoice?.capturePhoto){window.AndroidVoice.capturePhoto();return;}startCameraCapture();}
   const lensRank=label=>/ultra|0\.5|0\.6|초광각|ultrawide|telephoto|망원|front|전면/i.test(label)?-1:/main|primary|standard|1\.0x|기본|표준/i.test(label)?2:/back|rear|environment|후면/i.test(label)?1:0;
   async function normalizeRearCamera(stream,session){
     try{const track=stream.getVideoTracks()[0];const current=track.getSettings();const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId&&lensRank(d.label)>0).sort((a,b)=>lensRank(b.label)-lensRank(a.label));
@@ -1014,10 +1016,13 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     throw Error('image-too-large');
   }
   function attachPhotoDataUrl(dataUrl, origin) {
+    if(!/^data:image\/(?:jpeg|png|webp);base64,/.test(dataUrl)||dataUrl.length>4*1024*1024)throw Error('invalid-photo');
+    photoReviewReady=null;
     state.photo = {dataUrl};
     $('#photoThumbnail').src = dataUrl;
     $('#photoPreview').hidden = false;
     voiceNotice('✅ 사진이 첨부됐어요. 사진을 확인하고 보내기를 눌러 주세요.', 'success');
+    requestAnimationFrame(()=>{if(state.photo?.dataUrl===dataUrl)$('#photoPreview').scrollIntoView({block:'nearest',behavior:'instant'});});
     showToast(origin === 'camera' ? '📷 촬영 사진이 첨부됐어요! 이제 보내기를 눌러 주세요.' : '🖼️ 사진을 첨부했어요! 이제 보내기를 눌러 주세요.');
   }
   function snapInAppCamera() {
@@ -1033,8 +1038,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
       canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
       const dataUrl=makePhotoDataUrl(canvas);
-      closeCameraCapture();
       attachPhotoDataUrl(dataUrl,'camera');
+      closeCameraCapture();
     } catch (error) {
       $('#cameraStatus').textContent = '촬영한 사진을 처리하지 못했어요. 앨범에서 선택하거나 다시 촬영해 주세요.';
     }
@@ -1060,13 +1065,16 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       return {source:img, width:img.naturalWidth, height:img.naturalHeight, release:()=>URL.revokeObjectURL(url)};
     } catch (error) { URL.revokeObjectURL(url); throw error; }
   }
+  let photoPreparing=false;
   async function prepareImage(file, origin = 'gallery') {
-    if (!file || state.busy) return;
-    if (!/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '')) {
+    if (!file) return;
+    if(state.busy||photoPreparing){showToast('다른 요청이 진행 중이에요. 완료된 뒤 다시 첨부해 주세요.');return;}
+    if (file.type && !/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '')) {
       showToast('이미지 파일을 골라 주세요.'); return;
     }
     if (file.size > 20 * 1024 * 1024) { showToast('사진이 너무 커요. 20MB 이하의 사진을 골라 주세요.'); return; }
     let decoded;
+    photoPreparing=true; state.busy=true; updateProgress();
     try {
       voice.listening && stopListening();
       voiceNotice('📷 사진을 확인하는 중이에요. 잠시 기다려 주세요.');
@@ -1086,6 +1094,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       showToast('사진을 읽지 못했어요. 카메라가 HEIC 형식이면 JPG로 변경해 주세요.');
     } finally {
       decoded?.release();
+      photoPreparing=false;state.busy=false;updateProgress();
       $('#cameraInput').value = '';
       $('#photoInput').value = '';
     }
@@ -1499,7 +1508,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   $('#cameraSnapBtn').addEventListener('click', snapInAppCamera);
   $('#cameraCloseBtn').addEventListener('click', closeCameraCapture);
   $('#cameraCaptureModal').addEventListener('click', event => { if (event.target.id === 'cameraCaptureModal') closeCameraCapture(); });
-  $('#cameraNativeBtn').addEventListener('click', () => {closeCameraCapture();openDevicePhotoPicker(true);});
+  $('#cameraNativeBtn').addEventListener('click', () => {closeCameraCapture();if(window.AndroidVoice?.capturePhoto)window.AndroidVoice.capturePhoto();else openDevicePhotoPicker(true);});
   $('#cameraGalleryBtn').addEventListener('click', () => {closeCameraCapture();openDevicePhotoPicker(false);});
   document.addEventListener('keydown', event => {if (event.key==='Escape' && !$('#cameraCaptureModal').hidden) closeCameraCapture();});
   window.addEventListener('pagehide', stopCameraTracks);
@@ -1533,4 +1542,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   updateMode();
   initVoice();
   updateProgress();
+  // Native camera result is acknowledged only after the actual attachment is set.
+  // No learner photo is written into localStorage/sessionStorage or the service worker.
+  window.receiveNativeProblemPhoto=(dataUrl)=>{if(state.busy||photoPreparing||!$('#photoReadModal').hidden)return false;try{if(state.photo?.dataUrl!==dataUrl)attachPhotoDataUrl(dataUrl,'camera');return true;}catch{return false;}};
+  if(window.AndroidVoice){if(!window.AndroidVoice.capturePhoto)$('#takePhotoBtn').textContent='📸 카메라로 촬영 (안정 모드)';window.AndroidVoice.photoReady?.();}
 })();
