@@ -701,6 +701,9 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   // the learner; otherwise the tutor's hint reviewer sees a placeholder.
   let photoReviewInProgress = false;
   let photoReviewReady = null;
+  function photoDisplayText(value){return String(value||'').split(/(?:^|\n)\s*\[도형·표·그림에서 확인한 정보\]|\bvisual_data\s*[:：]|(?:^|\n)\s*(?:이상적인\s*\d*차?\s*힌트|정답|풀이|해설|검증|테스트 목적)\s*[:：]/i)[0].trim().slice(0,1600);}
+  function appendOriginalPhoto(message,src){if(!src||!/^data:image\/(?:jpeg|png|webp);base64,/.test(src))return;const details=document.createElement('details');details.className='visual-original';const title=document.createElement('summary');title.textContent='원본 문제 그림 보기';const img=document.createElement('img');img.src=src;img.alt='촬영한 원본 문제 그림';details.append(title,img);details.open=false;message.querySelector('.message-bubble')?.append(details);}
+
   async function beginPhotoRecognition(imageDataUrl) {
     if (photoReviewInProgress || state.busy) return;
     photoReviewInProgress = true;
@@ -716,7 +719,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       if (!response.ok) throw Error(result.error || `사진 인식 오류 (${response.status})`);
       if (!result.problem || result.problem.trim().length<12) throw Error('사진에서 문제를 충분히 읽지 못했어요. 다시 촬영해 주세요.');
       if (state.photo?.dataUrl!==imageDataUrl) return;
-      photoReviewReady = {imageDataUrl,recognizedText:result.problem.trim(),visual:validateVisual(result.visualData)};
+      photoReviewReady = {imageDataUrl,recognizedText:photoDisplayText(result.displayProblem||result.problem),tutorText:result.problem.trim(),visual:validateVisual(result.visualData)};
       const preview=$('#visualReviewPreview');preview.replaceChildren();
       const drawing=renderVisual(document,photoReviewReady.visual,'',true);
       if(drawing)preview.append(drawing);
@@ -724,7 +727,9 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       $('#visualReviewConfirmed').checked=false;
       $('#visualReviewConfirmed').disabled=false;
       $('#visualReviewOriginal').src=imageDataUrl;
-      $('#photoRecognizedText').value=result.problem.trim();
+      $('#photoRecognizedText').value=photoReviewReady.recognizedText;
+      $('#visualReviewOriginal').closest('details').open=!drawing;
+      $('#photoReadModal').querySelector('.modal').scrollTop=0;
       $('#photoReadWarning').textContent=result.warning || '문제와 도형·표 정보를 확인해 주세요.';
       openModal('photoReadModal');
     } catch (error) {
@@ -745,24 +750,25 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     closeModal('photoReadModal',{restoreFocus:false});
   }
   function confirmPhotoReview() {
-    const accepted=$('#photoRecognizedText').value.trim().slice(0,1600);
+    const accepted=photoDisplayText($('#photoRecognizedText').value);
     if (!photoReviewReady || state.photo?.dataUrl!==photoReviewReady.imageDataUrl) {
       showToast('사진이 변경됐어요. 다시 인식해 주세요.'); return;
     }
-    if (accepted.length<12) { showToast('문제 문장을 확인하거나 고쳐 주세요.'); return; }
+    if (accepted.length<5) { showToast('문제 문장을 확인하거나 고쳐 주세요.'); return; }
     const visual=accepted===photoReviewReady.recognizedText && $('#visualReviewConfirmed').checked ? photoReviewReady.visual : null;
+    const tutorText=accepted===photoReviewReady.recognizedText ? photoReviewReady.tutorText : accepted;
     photoReviewReady=null;
     closeModal('photoReadModal',{restoreFocus:false});
     $('#visualReviewOriginal').removeAttribute('src');
     $('#visualReviewPreview').replaceChildren();
-    sendMessage(accepted,{photoReviewed:true,visual});
+    sendMessage(accepted,{photoReviewed:true,visual,tutorText});
   }
   async function getLiveHint(photoDataUrl, attemptText = '', recheck = false) {
     const result = await requestTutorWithReconnect({
       provider:state.provider, model:state.model, baseUrl:state.provider==='custom'?state.baseUrl:'',
       grade:state.grade, subject:state.subject, hintLevel:state.hintLevel,
       problemId:state.active?.id||'', attemptText, recheck,
-      problem:state.active?.question||'', messages:state.messages.slice(-8),
+      problem:state.active?.tutorQuestion||state.active?.question||'', messages:state.messages.slice(-8),
       imageDataUrl:state.active?.photoReviewed ? null : (photoDataUrl||null),
       photoTextConfirmed: Boolean(state.active?.photoReviewed)
     });
@@ -771,7 +777,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       hintCount:Number.isInteger(result.hintCount)?result.hintCount:state.hintLevel,
       usedModel:typeof result.model==='string'?result.model:'', geminiRoute:result.geminiRoute||null };
   }
-  async function sendMessage(text, { fromHintButton = false, fromRecheck = false, photoReviewed = false, visual = null } = {}) {
+  async function sendMessage(text, { fromHintButton = false, fromRecheck = false, photoReviewed = false, visual = null, tutorText = null } = {}) {
     if (state.busy) return;
     cancelAnswerScroll();
     const typed = (text || '').trim().slice(0, 1600);
@@ -800,7 +806,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     }
     isNew=!state.active;
     if (isNew) makeProblem(typed, !!uploadedImage);
-    if (photoReviewed && state.active) { state.active.photoReviewed=true; state.active.visual=validateVisual(visual); }
+    if (photoReviewed && state.active) { state.active.photoReviewed=true; state.active.visual=validateVisual(visual); state.active.tutorQuestion=tutorText||typed; }
     if (uploadedImage && state.active) state.active.photoDataUrl = uploadedImage; // kept only in memory for next hints
     if (!isNew && uploadedImage && typed && state.active.question === '사진으로 올린 문제') {
       updateRecord({ question: typed });
@@ -837,6 +843,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       showGeminiRouteNotice(reply);
       pending.remove();
       visibleReply = addMessage('teacher', reply.hint, { focus: reply.problemFocus, visual: state.active?.visual });
+      if(state.active?.photoReviewed && !state.active.visual)appendOriginalPhoto(visibleReply,state.active.photoDataUrl);
       state.messages.push({ role: 'assistant', content: reply.hint });
       const record = state.records.find((r) => r.id === state.active?.id);
       if (attemptText && record) {
@@ -931,6 +938,18 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     $('#cameraCaptureModal').hidden = true;
     // Avoid focusing the question box (Android would open the keyboard and hide the photo).
   }
+  // The 105 Android wrapper already supports native ACTION_IMAGE_CAPTURE.
+  // Prefer it to WebView getUserMedia (which may select an ultrawide sensor).
+  function openPreferredCamera(){if(window.AndroidVoice){openDevicePhotoPicker(true);return;}startCameraCapture();}
+  const lensRank=label=>/ultra|0\.5|0\.6|초광각|ultrawide|telephoto|망원|front|전면/i.test(label)?-1:/main|primary|standard|1\.0x|기본|표준/i.test(label)?2:/back|rear|environment|후면/i.test(label)?1:0;
+  async function normalizeRearCamera(stream,session){
+    try{const track=stream.getVideoTracks()[0];const current=track.getSettings();const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId&&lensRank(d.label)>0).sort((a,b)=>lensRank(b.label)-lensRank(a.label));
+      if(session!==cameraOpenRequest){stream.getTracks().forEach(t=>t.stop());return stream;}
+      const best=devices.find(d=>d.deviceId!==current.deviceId&&lensRank(d.label)>lensRank(track.label||''));
+      if(best){try{const next=await navigator.mediaDevices.getUserMedia({video:{deviceId:{exact:best.deviceId},width:{ideal:1280},height:{ideal:960}},audio:false});stream.getTracks().forEach(t=>t.stop());stream=next;}catch{ /* keep the working rear stream */ }}
+      const selected=stream.getVideoTracks()[0],caps=selected.getCapabilities?.();if(caps?.zoom&&caps.zoom.min<=1&&caps.zoom.max>=1)await selected.applyConstraints({advanced:[{zoom:1}]}).catch(()=>{});
+    }catch{}return stream;
+  }
   async function startCameraCapture() {
     closePhotoMenu();
     if (state.busy) return;
@@ -952,8 +971,9 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
         stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:960}},audio:false});
       } catch (error) {
         if (error.name !== 'OverconstrainedError' && error.name !== 'NotFoundError') throw error;
-        stream = await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+        stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});
       }
+      stream=await normalizeRearCamera(stream,session);
       if (session !== cameraOpenRequest || modal.hidden) {
         stream.getTracks().forEach(track => track.stop());
         return;
@@ -1329,7 +1349,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     state.busy = true; button.disabled = true;
     status.textContent = '🔎 AI가 정답을 두 번 확인하고 있어요…'; updateProgress();
     try {
-      const body = {pin, problemId:state.active.id, problem:state.active.question, grade:state.grade, subject:state.subject,
+      const body = {pin, problemId:state.active.id, problem:state.active.tutorQuestion||state.active.question, grade:state.grade, subject:state.subject,
         provider:state.provider, model:state.model, baseUrl:state.provider === 'custom'?state.baseUrl:'', imageDataUrl:state.active.photoDataUrl, photoTextConfirmed:!!state.active.photoReviewed};
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(),110000);
       let response, data;
@@ -1473,7 +1493,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   $('#understoodBtn').addEventListener('click', markUnderstood);
   $('#newProblemBtn').addEventListener('click', () => { if (!state.busy) { resetConversation(); $('#messageInput').focus(); } });
   $('#photoMenuBtn').addEventListener('click', togglePhotoMenu);
-  $('#takePhotoBtn').addEventListener('click', startCameraCapture);
+  $('#takePhotoBtn').addEventListener('click', openPreferredCamera);
+  $('#inAppPhotoBtn').addEventListener('click', startCameraCapture);
   $('#choosePhotoBtn').addEventListener('click', () => openDevicePhotoPicker(false));
   $('#cameraSnapBtn').addEventListener('click', snapInAppCamera);
   $('#cameraCloseBtn').addEventListener('click', closeCameraCapture);

@@ -12,5 +12,5 @@ test('table values preserved without solution',()=>{
 });
 test('direct camera, separate gallery and opt-in speech control',()=>{
  const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
- assert.match(app,/SpeechSynthesisUtterance\(message\)/); assert.match(app,/takePhotoBtn'\)\.addEventListener\('click', startCameraCapture\)/); assert.match(app,/choosePhotoBtn'\)\.addEventListener\('click', \(\) => openDevicePhotoPicker\(false\)\)/); assert.match(app,/getUserMedia\(\{video:\{facingMode:\{ideal:'environment'\}/); assert.match(app,/attachPhotoDataUrl\(dataUrl,'camera'\)/);
+ assert.match(app,/SpeechSynthesisUtterance\(message\)/); assert.match(app,/takePhotoBtn'\)\.addEventListener\('click', openPreferredCamera\)/); assert.match(app,/choosePhotoBtn'\)\.addEventListener\('click', \(\) => openDevicePhotoPicker\(false\)\)/); assert.match(app,/getUserMedia\(\{video:\{facingMode:\{ideal:'environment'\}/); assert.match(app,/attachPhotoDataUrl\(dataUrl,'camera'\)/);
 });

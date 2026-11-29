@@ -317,7 +317,7 @@ const GEMINI_MODELS = Object.freeze(['gemini-3.1-flash-lite', 'gemini-3.5-flash-
 // every simple verdict. The safety review is still called independently.
 // Keep adequate room for JSON, including internal (never displayed) answer.
 const GEMINI_STAGE_MAX_TOKENS = Object.freeze({
-  'photo-read': 1700,
+  'photo-read': 2600,
   'draft': 1450,
   'review': 1250,
   'answer-draft': 750,
