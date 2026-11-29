@@ -132,10 +132,11 @@ async function aiQuotaExceeded(req, kind='hint') {
       const allowedPhoto=await usageStore.reserve(clientId,'photo',AI_CLIENT_PHOTO_DAILY_LIMIT);
       if (!allowedPhoto) return {error:'오늘의 사진 인식 사용량에 도달했어요. 내일 다시 이용해 주세요.',code:'PUBLIC_USAGE_LIMIT',retryable:false};
     }
-    const allowedGlobal=await usageStore.reserve('global_public','question',AI_GLOBAL_DAILY_LIMIT);
+    const [allowedGlobal] = await Promise.all([
+      usageStore.reserve('global_public','question',AI_GLOBAL_DAILY_LIMIT),
+      kind === 'hint' ? usageStore.reserve(clientId,'hint',100000) : Promise.resolve(true)
+    ]);
     if (!allowedGlobal) return {error:'오늘의 전체 AI 사용량에 도달했어요. 내일 다시 이용해 주세요.',code:'PUBLIC_USAGE_LIMIT',retryable:false};
-    // Auxiliary per-client totals; these are best-effort bookkeeping, not billing limits.
-    if (kind === 'hint') await usageStore.reserve(clientId,'hint',100000);
     return null;
   } catch (err) {
     if (err instanceof UsageStorageError) return {error:err.message,code:err.code,retryable:false,status:503};
@@ -542,7 +543,9 @@ async function requestTutorModel({ provider, model, key, baseUrl, stage, instruc
   }
   // Reserve before the network request: 429 failures, transport errors and
   // backup-model attempts still consume an upstream request slot.
+  const quotaStart = Date.now();
   if (details.kind === 'gemini') await reserveGeminiCall(costBudget);
+  const modelStart = Date.now();
   let response;
   try {
     response = await fetch(endpoint, {
@@ -590,6 +593,7 @@ async function requestTutorModel({ provider, model, key, baseUrl, stage, instruc
     raw = typeof c === 'string' ? c : Array.isArray(c) ? c.filter(x=>x.type === 'text').map(x=>x.text).join('') : '';
   }
   if (!raw?.trim()) throw new TutorEngineError('AI가 힌트 분석 결과를 반환하지 않았어요. 모델을 확인해 주세요.', 502);
+  console.info(`[ai-latency] stage=${stage} quota_ms=${modelStart-quotaStart} model_ms=${Date.now()-modelStart}`);
   return raw;
 }
 

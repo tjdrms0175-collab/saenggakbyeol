@@ -71,7 +71,7 @@ test('v37: maximum per-operation upstream attempts covers model fallbacks',async
 
 test('v37: browser retry is strictly capped and quota 429 is not auto retried',async()=>{
   const script=await readFile(new URL('./app.js',import.meta.url),'utf8');
-  assert.match(script,/const MAX_AUTO_RETRIES = 2;/);
+  assert.match(script,/const MAX_AUTO_RETRIES = 1;/);
   assert.match(script,/if \(failure\.status === 429\) throw failure;/);
   assert.match(script,/if \(retries >= MAX_AUTO_RETRIES\)/);
 });

@@ -388,6 +388,10 @@
       waiting.className = 'thinking'; waiting.setAttribute('aria-label', '힌트를 생각하고 있어요');
       for (let i = 0; i < 3; i++) waiting.appendChild(document.createElement('span'));
       bubble.appendChild(waiting);
+      const progressText = document.createElement('div');
+      progressText.className = 'wait-progress';
+      progressText.textContent = '문제를 읽고 힌트를 확인하고 있어요.';
+      bubble.appendChild(progressText);
     } else {
       if (photo) {
         const p = document.createElement('span'); p.className = 'photo-tag'; p.textContent = '📷 문제 사진 첨부';
@@ -529,10 +533,10 @@
     $('#apiConnectionStatus').textContent = '';
     delete $('#apiConnectionStatus').dataset.result;
   }
-  // v37: One question gets at most 3 network attempts (first + 2 retries).
+  // One question gets at most 2 network attempts (first + 1 retry).
   // An error must never trigger an unbounded sequence of paid Gemini calls.
   // Authentication and quota errors are not retried automatically.
-  const MAX_AUTO_RETRIES = 2;
+  const MAX_AUTO_RETRIES = 1;
   let reconnectOperation = null;
   function newTutorRequestId() {
     if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
@@ -757,6 +761,15 @@
     updateProgress();
     const pending = addMessage('teacher', '', { loading: true });
     let visibleReply = null;
+    const waitStarted = Date.now();
+    const waitTimer = setInterval(() => {
+      const elapsed = Math.floor((Date.now()-waitStarted)/1000);
+      const label = pending.querySelector('.wait-progress');
+      if (label) label.textContent = elapsed < 15 ? `힌트를 확인하고 있어요. (${elapsed}초)` : `조금 오래 걸리고 있어요. (${elapsed}초)`;
+    },1000);
+    if (matchMedia('(max-width:750px)').matches) requestAnimationFrame(() => {
+      if (pending.isConnected) pending.scrollIntoView({block:'nearest',behavior:'instant'});
+    });
     try {
       const attemptText = !isNew && !fromHintButton && !fromRecheck && typed ? typed : '';
       const reply = await getLiveHint(uploadedImage || state.active?.photoDataUrl || null, attemptText, fromRecheck);
@@ -808,6 +821,7 @@
       visibleReply = addMessage('teacher', safeNotice);
       showToast(error.name === 'AbortError' ? '연결 시간이 오래 걸리고 있어요.' : error.status === 422 ? '이번 힌트는 다시 준비해 주세요.' : error.message);
     } finally {
+      clearInterval(waitTimer);
       state.busy = false;
       updateProgress();
       revealNewTutorReply(visibleReply);
@@ -1339,6 +1353,34 @@
   $('#photoReadCloseBtn').addEventListener('click', cancelPhotoReview);
   $('#photoReadModal').addEventListener('click', event => { if (event.target.id==='photoReadModal') cancelPhotoReview(); });
   initializePwa();
+  // Keep the real composer visible above the IME, without moving or cloning inputs.
+  const composer = $('#messageForm');
+  const questionInput = $('#messageInput');
+  let keyboardFrame = 0;
+  function keepComposerVisible() {
+    cancelAnimationFrame(keyboardFrame);
+    keyboardFrame = requestAnimationFrame(() => {
+      if (document.activeElement !== questionInput || !matchMedia('(max-width:750px)').matches) return;
+      const vv = window.visualViewport;
+      const top = vv?.offsetTop || 0;
+      const bottom = top + (vv?.height || window.innerHeight);
+      const rect = composer.getBoundingClientRect();
+      const field = questionInput.getBoundingClientRect();
+      const delta = rect.height <= bottom - top - 24
+        ? (rect.bottom > bottom - 12 ? rect.bottom - bottom + 12 : rect.top < top + 12 ? rect.top - top - 12 : 0)
+        : (field.bottom > bottom - 12 ? field.bottom - bottom + 12 : field.top < top + 12 ? field.top - top - 12 : 0);
+      if (Math.abs(delta) > 2) window.scrollBy({top:delta, behavior:'instant'});
+    });
+  }
+  questionInput.addEventListener('focus', () => {
+    cancelAnswerScroll();
+    keepComposerVisible();
+    [100,300,600].forEach(ms => setTimeout(keepComposerVisible,ms));
+  });
+  questionInput.addEventListener('input', keepComposerVisible);
+  window.visualViewport?.addEventListener('resize', keepComposerVisible);
+  window.addEventListener('resize', keepComposerVisible);
+
   $('#messageForm').addEventListener('submit', (event) => { event.preventDefault(); sendMessage($('#messageInput').value); });
   $('#messageInput').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); sendMessage($('#messageInput').value); }
