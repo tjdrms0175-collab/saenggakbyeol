@@ -43,3 +43,19 @@ test('v38: anonymized client ID is deterministic and raw address is not stored',
   assert.notEqual(id,clientQuotaId(req,env.SUPABASE_SECRET_KEY,false));
   assert.equal(id.includes('203.0.113.12'),false);
 });
+
+
+test('105 daily status reads only caller bucket',async()=>{
+  const client='ip_'+'a'.repeat(64);let observed;
+  const store=makeUsageStore(env,async(url,opts)=>{observed={url:new URL(url),opts};return new Response(JSON.stringify([{question_count:7,photo_count:2,api_request_count:12}]),{status:200});});
+  assert.deepEqual(await store.dailyStatus(client),{question_count:7,photo_count:2,api_request_count:12});
+  assert.equal(observed.url.searchParams.get('client_id'),'eq.'+client);assert.equal(observed.opts.method,'GET');
+  await assert.rejects(store.dailyStatus('global_public'),UsageStorageError);
+});
+test('105 status returns zero for no row and refuses malformed results',async()=>{
+  const client='ip_'+'b'.repeat(64);
+  const store=makeUsageStore(env,async()=>new Response('[]',{status:200}));
+  assert.deepEqual(await store.dailyStatus(client),{question_count:0,photo_count:0,api_request_count:0});
+  const bad=makeUsageStore(env,async()=>new Response('[{"question_count":-1}]',{status:200}));
+  await assert.rejects(bad.dailyStatus(client),UsageStorageError);
+});

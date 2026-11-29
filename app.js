@@ -1418,7 +1418,12 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     try{const r=await fetch('/api/usage',{cache:'no-store'});const d=await r.json();
       if(!r.ok){el.hidden=false;el.textContent='이용량 확인이 잠시 어려워요.';return;}
       el.hidden=!d.enabled;if(!d.enabled)return;
-      el.textContent=`남은 질문: 오늘 ${d.dayRemaining}회 · 이번 주 ${d.weekRemaining}회 · 이번 달 ${d.monthRemaining}회 | 사진 ${d.photoRemaining}회`;
+      const parts=[];
+      if(Number.isFinite(d.dayRemaining))parts.push(`오늘 질문 ${d.dayRemaining}회`);
+      if(Number.isFinite(d.photoRemaining))parts.push(`사진 ${d.photoRemaining}회`);
+      if(Number.isFinite(d.hourRemaining))parts.push(`시간당 질문 ${d.hourRemaining}회`);
+      if(Number.isFinite(d.apiRemaining))parts.push(`AI 호출 ${d.apiRemaining}회`);
+      el.textContent='남은 이용량: '+parts.join(' · ');
     }catch{el.hidden=false;el.textContent='이용량을 확인하지 못했어요.';}
   }
   function scheduleUsage104(){clearTimeout(usageTimer);usageTimer=setTimeout(refreshUsage104,350);}

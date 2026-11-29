@@ -851,7 +851,20 @@ const server = http.createServer(async (req, res) => {
   }
   // Compatibility for old, cached app versions: no login is required.
   if(url.pathname==='/api/usage' && req.method==='GET'){
-    if(!quotaV104)return json(res,200,{enabled:false,adsEnabled:false});
+    if(!quotaV104){
+      res.setHeader('Cache-Control','no-store');
+      const chain=process.env.TRUST_PROXY==='1'?String(req.headers['x-forwarded-for']||''):'';
+      const address=(chain.split(',')[0]?.trim()||req.socket.remoteAddress||'unknown').slice(0,100);
+      const row=aiUsageByClient.get(address);
+      const hourRemaining=Math.max(0,AI_CLIENT_HOURLY_LIMIT-(row&&Date.now()-row.since<3600000?row.count:0));
+      try{
+        const counts=usageStore?await usageStore.dailyStatus(usageStore.clientId(req)):null;
+        return json(res,200,{enabled:true,quotaV104Enabled:false,mode:usageStore?'legacy-durable':'legacy-local',adsEnabled:false,hourRemaining,
+          dayRemaining:counts?Math.max(0,AI_CLIENT_DAILY_LIMIT-counts.question_count):null,
+          photoRemaining:counts?Math.max(0,AI_CLIENT_PHOTO_DAILY_LIMIT-counts.photo_count):null,
+          apiRemaining:counts?Math.max(0,GEMINI_CLIENT_DAILY_CALL_LIMIT-counts.api_request_count):null});
+      }catch(e){return json(res,503,{enabled:false,quotaV104Enabled:false,adsEnabled:false,error:'이용량 기록 서버를 확인해 주세요.'});}
+    }
     try{if(!usageStore)throw new UsageStorageError();const r=await quotaV104.call(usageStore.clientId(req),'status');return json(res,200,{enabled:true,...r.usage,adsEnabled:false});}
     catch(e){return json(res,503,{enabled:false,adsEnabled:false,error:'이용량 기록 서버를 확인해 주세요.'});}
   }

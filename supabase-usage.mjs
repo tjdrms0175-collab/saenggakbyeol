@@ -31,6 +31,18 @@ export function makeUsageStore(env = process.env, fetchImpl = globalThis.fetch) 
   if (!config) return null;
   return {
     clientId(req) { return clientQuotaId(req, config.key, env.TRUST_PROXY === '1'); },
+    async dailyStatus(clientId) {
+      const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
+      if(!/^ip_[a-f0-9]{64}$/.test(clientId))throw new UsageStorageError();
+      const url=new URL(config.base+'/rest/v1/daily_usage');
+      url.searchParams.set('select','question_count,photo_count,api_request_count');
+      url.searchParams.set('client_id','eq.'+clientId);
+      url.searchParams.set('usage_date',`eq.${parts.year}-${parts.month}-${parts.day}`);
+      let rows;try{const response=await fetchImpl(url.toString(),{method:'GET',headers:{apikey:config.key,Accept:'application/json'},signal:AbortSignal.timeout(5000),redirect:'error'});if(!response.ok)throw Error();rows=await response.json();}catch{throw new UsageStorageError();}
+      if(!Array.isArray(rows)||rows.length>1)throw new UsageStorageError();
+      if(!rows.length)return {question_count:0,photo_count:0,api_request_count:0};
+      const row=rows[0];if(!row||!['question_count','photo_count','api_request_count'].every(k=>Number.isSafeInteger(row[k])&&row[k]>=0))throw new UsageStorageError();return row;
+    },
     async reserve(clientId, metric, max) {
       let response;
       try {
