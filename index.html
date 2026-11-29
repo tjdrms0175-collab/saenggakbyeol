@@ -2,17 +2,17 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#8B78E8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="생각별" />
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <meta name="description" content="자세한 힌트와 정답 확인으로 스스로 풀게 돕는 초등학생용 AI 선생님" />
+  <meta name="description" content="자세한 힌트와 정답 확인으로 스스로 풀게 돕는 초등·중학생용 AI 선생님" />
   <title>생각별 ✨ | AI 홈 과외 선생님</title>
-  <link rel="stylesheet" href="./styles.css" />
-  <script type="module" src="./app.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=112" />
+  <script type="module" src="./app.js?v=112"></script>
 </head>
 <body>
   <div class="background-blob blob-a" aria-hidden="true"></div>
@@ -39,11 +39,14 @@
         <p class="side-subtitle">학년만 골라주세요. 과목은 문제를 보고 AI가 알아서 판단하고, 이해하기 쉬운 힌트를 준비해요!</p>
 
         <section class="setting-section" aria-labelledby="gradeTitle">
-          <div class="section-heading"><h2 id="gradeTitle">나의 학년</h2><span>설명 난이도 기준</span></div>
+          <div class="section-heading"><h2 id="gradeTitle">나의 학년</h2><span>초1~중3 · 설명 난이도 기준</span></div>
           <div class="grade-options" id="gradeOptions" role="group" aria-label="학년 선택">
             <button class="grade-chip" data-grade="초1~2" type="button">초1~2</button>
             <button class="grade-chip" data-grade="초3~4" type="button">초3~4</button>
             <button class="grade-chip" data-grade="초5~6" type="button">초5~6</button>
+            <button class="grade-chip" data-grade="중1" type="button">중1</button>
+            <button class="grade-chip" data-grade="중2" type="button">중2</button>
+            <button class="grade-chip" data-grade="중3" type="button">중3</button>
           </div>
         </section>
 
@@ -103,7 +106,7 @@
             <img id="photoThumbnail" alt="첨부한 문제 사진 미리보기" /><span>문제 사진 첨부됨</span><button type="button" id="removePhotoBtn" aria-label="사진 삭제">×</button>
           </div>
           <div id="usage104" class="voice-feedback" role="status" hidden></div>
-          <form class="message-form" id="messageForm" autocomplete="off">
+          <div id="composerSlot"><form class="message-form" id="messageForm" autocomplete="off">
             <label class="sr-only" for="messageInput">선생님에게 보낼 질문</label>
             <textarea id="messageInput" rows="2" maxlength="1600" placeholder="모르는 문제를 여기 적어보세요! 😊" aria-label="질문 입력"></textarea>
             <div class="message-controls">
@@ -121,7 +124,7 @@
               <span class="input-helper">Enter 전송 · Shift + Enter 줄바꿈</span>
               <button type="submit" class="send-button" id="sendBtn"><span>보내기</span><span aria-hidden="true">➤</span></button>
             </div>
-          </form>
+          </form></div>
           <div class="voice-feedback" id="voiceFeedback" role="status" aria-live="polite">🎤 마이크를 누르고 질문하세요. 인식된 글자를 확인한 뒤 <strong>보내기</strong>를 눌러요.</div>
           <p class="privacy-footnote" id="privacyFootnote">🔒 오늘의 학습 기록은 이 기기 브라우저에 저장되며 학부모 모드에서 삭제할 수 있어요. <span id="photoNote">사진은 선택한 AI 서비스로 전송될 수 있어요.</span> 🎙️ 음성 인식은 브라우저의 온라인 서비스에서 처리될 수 있어요.<br /><a href="/privacy.html" target="_blank" rel="noopener noreferrer">개인정보 처리 안내 보기</a></p>
         </div>

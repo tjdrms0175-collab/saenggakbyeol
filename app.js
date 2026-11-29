@@ -66,7 +66,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   let parentVerifiedPin = null; // Kept in memory only while parent mode is open.
   let reportAnswerExcerpt = ''; // Ephemeral AI reply text; never queued in localStorage.
   const state = {
-    grade: ['초1~2','초3~4','초5~6'].includes(savedPreferences.grade) ? savedPreferences.grade : '초3~4', subject: '자동', detectedSubject: '자동', mode: 'live', provider: 'gemini', model: 'auto', baseUrl: typeof savedPreferences.baseUrl === 'string' ? savedPreferences.baseUrl.slice(0,300) : '',
+    grade: ['초1~2','초3~4','초5~6','중1','중2','중3'].includes(savedPreferences.grade) ? savedPreferences.grade : '초3~4', subject: '자동', detectedSubject: '자동', mode: 'live', provider: 'gemini', model: 'auto', baseUrl: typeof savedPreferences.baseUrl === 'string' ? savedPreferences.baseUrl.slice(0,300) : '',
     active: null, hintLevel: 0, answerShown: false, photo: null, busy: false,
     messages: [], records: readRecords(), toastTimer: null
   };
@@ -340,7 +340,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     $('#recheckProblemBtn').disabled = !state.active || state.busy;
     $('#understoodBtn').disabled = !state.active || state.busy;
     $('#sendBtn').disabled = state.busy;
-    $('#messageInput').disabled = state.busy;
+    $('#messageInput').readOnly = state.busy; // Do not disable/re-enable an IME-focused view.
+    $('#messageInput').setAttribute('aria-disabled', String(state.busy));
     $('#photoInput').disabled = state.busy;
     $('#cameraInput').disabled = state.busy;
     $('#photoMenuBtn').disabled = state.busy;
@@ -350,6 +351,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     document.querySelectorAll('.sample-prompt').forEach((btn) => { btn.disabled = state.busy; });
   }
   function resetConversation() {
+    dismissComposerKeyboard();
     window.speechSynthesis?.cancel();
     window.AndroidVoice?.stopSpeaking?.();
     cancelAnswerScroll();
@@ -484,7 +486,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     }
   }
   function positionTeacherReply(answer) {
-    if (!answer.isConnected) return;
+    if (!answer.isConnected || document.activeElement === $('#messageInput')) return;
     if (!window.matchMedia('(max-width:750px)').matches) {
       // Keep desktop's independent chat scroller intact.
       answer.scrollIntoView({ behavior:'auto', block:'nearest', inline:'nearest' });
@@ -657,6 +659,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
           if (!response.ok) {
             const error = new Error(result.error || `AI 연결 오류 (HTTP ${response.status})`);
             error.status = response.status;
+            error.code = result.code;
             error.retryable = result.retryable === true;
             error.retryAfterSeconds = Number(result.retryAfterSeconds) || 0;
             throw error;
@@ -706,6 +709,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
 
   async function beginPhotoRecognition(imageDataUrl) {
     if (photoReviewInProgress || state.busy) return;
+    dismissComposerKeyboard();
     photoReviewInProgress = true;
     state.busy = true;
     updateProgress();
@@ -716,7 +720,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       const response=await fetch('/api/photo/read', {method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({imageDataUrl}),signal:controller.signal,cache:'no-store'});
       const result=await response.json().catch(()=>({}));
-      if (!response.ok) throw Error(result.error || `사진 인식 오류 (${response.status})`);
+      if (!response.ok) { const e=Error(result.error || `사진 인식 오류 (${response.status})`); e.code=result.code; throw e; }
       if (!result.problem || result.problem.trim().length<12) throw Error('사진에서 문제를 충분히 읽지 못했어요. 다시 촬영해 주세요.');
       if (state.photo?.dataUrl!==imageDataUrl) return;
       photoReviewReady = {imageDataUrl,recognizedText:photoDisplayText(result.displayProblem||result.problem),tutorText:result.problem.trim(),visual:validateVisual(result.visualData)};
@@ -734,7 +738,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       $('#photoReadWarning').textContent=result.warning || '문제와 도형·표 정보를 확인해 주세요.';
       openModal('photoReadModal');
     } catch (error) {
-      if (error.name==='AbortError') showToast('사진 인식 시간이 길어졌어요. 잠시 후 다시 시도해 주세요.');
+      if(error.code==='OUT_OF_SCOPE'){clearPhoto();showToast(error.message);revealNewTutorReply(addMessage('teacher',error.message));}
+      else if (error.name==='AbortError') showToast('사진 인식 시간이 길어졌어요. 잠시 후 다시 시도해 주세요.');
       else showToast('사진을 분석하지 못했어요. '+error.message);
       // The image remains attached; the student may retry or type the question.
     } finally {
@@ -789,14 +794,13 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     if (uploadedImage && (fromHintButton || fromRecheck)) {
       showToast('새 사진은 먼저 보내기를 눌러 문제 문장을 확인해 주세요.'); return;
     }
+    dismissComposerKeyboard();
     if (uploadedImage && !photoReviewed && !fromHintButton && !fromRecheck) {
       await beginPhotoRecognition(uploadedImage);
       return;
     }
     // Close the phone keyboard on send: retaining input focus made the browser
     // jump to the question box even after a teacher reply had been rendered.
-    const focused = document.activeElement;
-    if (focused === $('#messageInput') || focused?.closest?.('#messageForm')) focused.blur();
     let isNew = !state.active;
     // A newly attached photo is a new exercise, not an extra hint about the
     // preceding exercise. Keep the photo through a full conversation reset.
@@ -873,9 +877,9 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
         state.records = state.records.filter(r => r.id !== failedId);
         saveRecords();
         state.active = null; state.messages = []; state.hintLevel = 0;
-        if (typed) $('#messageInput').value = typed;
+        if (typed && error.code!=='OUT_OF_SCOPE') $('#messageInput').value = typed;
       }
-      const safeNotice = error.name === 'AbortError'
+      const safeNotice = error.code==='OUT_OF_SCOPE' ? error.message : error.name === 'AbortError'
         ? '자동 재연결을 중지했어요. 🌷 같은 문제를 다시 보내면 이어서 도와줄게요.'
         : error.status === 429
           ? '지금은 AI 요청 한도에 도달했어요. 잠시 뒤 다시 시도해 주세요.'
@@ -883,7 +887,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
             ? '이번 힌트는 아직 충분히 확인되지 않았어요. 🌷 같은 문제에서 힌트 더 받기를 다시 눌러 주세요.'
             : '지금은 힌트를 받지 못했어요. 🌷 잠시 후 다시 질문해 주세요.';
       visibleReply = addMessage('teacher', safeNotice);
-      showToast(error.name === 'AbortError' ? '연결 시간이 오래 걸리고 있어요.' : error.status === 422 ? '이번 힌트는 다시 준비해 주세요.' : error.message);
+      showToast(error.code==='OUT_OF_SCOPE'?error.message:error.name === 'AbortError' ? '연결 시간이 오래 걸리고 있어요.' : error.status === 422 ? '이번 힌트는 다시 준비해 주세요.' : error.message);
     } finally {
       clearInterval(waitTimer);
       state.busy = false;
@@ -920,6 +924,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   function openDevicePhotoPicker(camera) {
     closePhotoMenu();
     if (state.busy) return;
+    dismissComposerKeyboard();
     const input = camera ? $('#cameraInput') : $('#photoInput');
     input.value = '';
     input.click();
@@ -942,7 +947,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   }
   // The 105 Android wrapper already supports native ACTION_IMAGE_CAPTURE.
   // Prefer it to WebView getUserMedia (which may select an ultrawide sensor).
-  function openPreferredCamera(){closePhotoMenu();if(state.busy)return;if(window.AndroidVoice?.capturePhoto){window.AndroidVoice.capturePhoto();return;}startCameraCapture();}
+  function openPreferredCamera(){closePhotoMenu();if(state.busy)return;dismissComposerKeyboard();if(window.AndroidVoice?.capturePhoto){window.AndroidVoice.capturePhoto();return;}startCameraCapture();}
   const lensRank=label=>/ultra|0\.5|0\.6|초광각|ultrawide|telephoto|망원|front|전면/i.test(label)?-1:/main|primary|standard|1\.0x|기본|표준/i.test(label)?2:/back|rear|environment|후면/i.test(label)?1:0;
   async function normalizeRearCamera(stream,session){
     try{const track=stream.getVideoTracks()[0];const current=track.getSettings();const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId&&lensRank(d.label)>0).sort((a,b)=>lensRank(b.label)-lensRank(a.label));
@@ -955,6 +960,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   async function startCameraCapture() {
     closePhotoMenu();
     if (state.busy) return;
+    dismissComposerKeyboard();
     const modal = $('#cameraCaptureModal');
     modal.hidden = false;
     const session = ++cameraOpenRequest;
@@ -1017,6 +1023,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   }
   function attachPhotoDataUrl(dataUrl, origin) {
     if(!/^data:image\/(?:jpeg|png|webp);base64,/.test(dataUrl)||dataUrl.length>4*1024*1024)throw Error('invalid-photo');
+    dismissComposerKeyboard();
     photoReviewReady=null;
     state.photo = {dataUrl};
     $('#photoThumbnail').src = dataUrl;
@@ -1154,7 +1161,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       if ($('#parentModal').hidden || !$('#parentDashboard').hidden) return;
       setup.hidden=!!data.pinConfigured;
       gate.hidden=!data.pinConfigured;
-      (data.pinConfigured ? $('#parentPinInput') : $('#setupParentPin')).focus({preventScroll:true});
+      if (!mobileComposer()) (data.pinConfigured ? $('#parentPinInput') : $('#setupParentPin')).focus({preventScroll:true});
     } catch(e) {
       gate.hidden=false;
       $('#parentAuthStatus').textContent='비밀번호 상태를 확인하지 못했어요. 다시 열어 주세요.';
@@ -1462,27 +1469,95 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   const composer = $('#messageForm');
   const questionInput = $('#messageInput');
   let keyboardFrame = 0;
+  const composerSlot = $('#composerSlot');
+  function unpinComposer() {
+    composer.classList.remove('ime-pinned');
+    composerSlot.style.removeProperty('min-height');
+    for (const prop of ['--ime-top','--ime-left','--ime-width','--ime-max-height']) composer.style.removeProperty(prop);
+  }
+  let composerNeedsGesture = false;
+  const mobileComposer = () => matchMedia('(max-width:750px)').matches || !!window.AndroidVoice;
+  function dismissComposerKeyboard() {
+    const field = $('#messageInput');
+    if (!field) return;
+    if (mobileComposer()) {
+      composerNeedsGesture = true;
+      field.setAttribute('inputmode', 'none');
+      cancelAnimationFrame(keyboardFrame);
+      unpinComposer();
+    }
+    if (document.activeElement === field) field.blur();
+    if (document.activeElement === $('#photoRecognizedText')) document.activeElement.blur();
+    try { window.AndroidVoice?.hideKeyboard?.(); } catch (_) {}
+  }
+  function allowComposerKeyboard() {
+    if (state.busy) return;
+    composerNeedsGesture = false;
+    questionInput.setAttribute('inputmode','text');
+  }
+  // Only a fresh user gesture may reopen the question IME after a submission.
+  questionInput.addEventListener('pointerdown', allowComposerKeyboard);
+  questionInput.addEventListener('touchstart', allowComposerKeyboard, {passive:true});
+  questionInput.addEventListener('click', () => {
+    if (state.busy) return;
+    allowComposerKeyboard();
+    if (document.activeElement !== questionInput) questionInput.focus({preventScroll:true});
+  });
+  document.addEventListener('keydown', e => { if (e.key==='Tab') allowComposerKeyboard(); }, true);
   function keepComposerVisible() {
     cancelAnimationFrame(keyboardFrame);
     keyboardFrame = requestAnimationFrame(() => {
-      if (document.activeElement !== questionInput || !matchMedia('(max-width:750px)').matches) return;
+      if (composerNeedsGesture || state.busy || document.activeElement !== questionInput || !mobileComposer()) { unpinComposer(); return; }
+      // Fixed positioning uses layout-viewport coordinates; visualViewport supplies
+      // the actual unobscured rectangle for both resize and pan IMEs.
       const vv = window.visualViewport;
-      const top = vv?.offsetTop || 0;
-      const bottom = top + (vv?.height || window.innerHeight);
-      const rect = composer.getBoundingClientRect();
+      const top = vv?.offsetTop || 0, left = vv?.offsetLeft || 0;
+      const height = vv?.height || window.innerHeight, width = vv?.width || window.innerWidth;
+      const slot = composerSlot.getBoundingClientRect();
+      if (!composer.classList.contains('ime-pinned')) composerSlot.style.minHeight = `${composer.offsetHeight}px`;
+      const inset = 8, maxHeight = Math.max(1, height - inset * 2);
+      const w = Math.max(1, Math.min(slot.width, width - inset * 2));
+      const x = Math.max(left + inset, Math.min(slot.left, left + width - inset - w));
+      composer.style.setProperty('--ime-left', `${x}px`);
+      composer.style.setProperty('--ime-width', `${w}px`);
+      composer.style.setProperty('--ime-max-height', `${maxHeight}px`);
+      composer.classList.add('ime-pinned');
+      const h = Math.min(composer.getBoundingClientRect().height, maxHeight);
+      composer.style.setProperty('--ime-top', `${Math.max(top + inset, top + height - inset - h)}px`);
+      // When the keyboard leaves only a tiny rectangle, the composer itself scrolls.
       const field = questionInput.getBoundingClientRect();
-      const delta = rect.height <= bottom - top - 24
-        ? (rect.bottom > bottom - 12 ? rect.bottom - bottom + 12 : rect.top < top + 12 ? rect.top - top - 12 : 0)
-        : (field.bottom > bottom - 12 ? field.bottom - bottom + 12 : field.top < top + 12 ? field.top - top - 12 : 0);
-      if (Math.abs(delta) > 2) window.scrollBy({top:delta, behavior:'instant'});
+      if (field.top < top + inset || field.bottom > top + height - inset) {
+        composer.scrollTop += field.top - (top + inset);
+      }
     });
   }
   questionInput.addEventListener('focus', () => {
+    if (mobileComposer() && (composerNeedsGesture || state.busy)) { questionInput.blur(); return; }
     cancelAnswerScroll();
     keepComposerVisible();
     [100,300,600].forEach(ms => setTimeout(keepComposerVisible,ms));
   });
+  // Keep the pinned form in place through a button click; otherwise blur can move the button before click dispatch.
+  composer.addEventListener('pointerdown', e => {
+    if (composer.classList.contains('ime-pinned') && e.target.closest('button')) e.preventDefault();
+  });
   questionInput.addEventListener('input', keepComposerVisible);
+  questionInput.addEventListener('blur', () => { cancelAnimationFrame(keyboardFrame); unpinComposer(); });
+  let nativeImeSeen = false;
+  window.addEventListener('native-ime-visibility', e => {
+    if (e.detail === true) { nativeImeSeen = true; keepComposerVisible(); }
+    else if (e.detail === false && nativeImeSeen) {
+      nativeImeSeen = false;
+      if (document.activeElement === questionInput) {
+        composerNeedsGesture = true;
+        questionInput.setAttribute('inputmode','none');
+        questionInput.blur();
+      }
+    }
+  });
+  window.visualViewport?.addEventListener('scroll', keepComposerVisible);
+  window.addEventListener('orientationchange', keepComposerVisible);
+  if (window.ResizeObserver) new ResizeObserver(() => { if (document.activeElement === questionInput) keepComposerVisible(); }).observe(composer);
   window.visualViewport?.addEventListener('resize', keepComposerVisible);
   window.addEventListener('resize', keepComposerVisible);
 
@@ -1500,7 +1575,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   $('#changeAnswerPinBtn').addEventListener('click',changeAnswerPin);
   $('#recheckProblemBtn').addEventListener('click', () => sendMessage('문제를 다시 읽어 주세요.', { fromRecheck: true }));
   $('#understoodBtn').addEventListener('click', markUnderstood);
-  $('#newProblemBtn').addEventListener('click', () => { if (!state.busy) { resetConversation(); $('#messageInput').focus(); } });
+  $('#newProblemBtn').addEventListener('click', () => { if (!state.busy) { resetConversation(); if (!mobileComposer()) $('#messageInput').focus(); } });
   $('#photoMenuBtn').addEventListener('click', togglePhotoMenu);
   $('#takePhotoBtn').addEventListener('click', openPreferredCamera);
   $('#inAppPhotoBtn').addEventListener('click', startCameraCapture);

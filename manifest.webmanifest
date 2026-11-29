@@ -2,7 +2,7 @@
   "id": "/",
   "name": "생각별 선생님 - AI 홈 과외",
   "short_name": "생각별",
-  "description": "초등학생의 생각을 키우는 다정한 AI 홈 과외 선생님. 사진, 음성, 무제한 힌트.",
+  "description": "초등·중학생의 생각을 키우는 다정한 AI 홈 과외 선생님. 사진, 음성, 무제한 힌트.",
   "lang": "ko-KR",
   "start_url": "/?source=homescreen",
   "scope": "/",

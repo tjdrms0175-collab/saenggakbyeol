@@ -287,3 +287,14 @@
 
 /* 109: keep review header/footer within actual phone viewport, not under system bars. */
 @media(max-width:750px){#photoReadModal{padding: max(34px,env(safe-area-inset-top)) 12px max(42px,env(safe-area-inset-bottom));align-items:center}.photo-read-modal{max-height:calc(100dvh - max(34px,env(safe-area-inset-top)) - max(42px,env(safe-area-inset-bottom)));padding:16px;scroll-padding-bottom:76px}.photo-read-actions{position:static;box-shadow:none;padding-bottom:6px}.photo-read-modal .visual-hint svg.visual-tall{max-height:none}.chat-bottom{padding-bottom:max(34px,env(safe-area-inset-bottom))}}
+
+/* v111: avoid animated viewport jumps during mobile IME and fit six grades. */
+@media(max-width:750px){html{scroll-behavior:auto}.grade-options{grid-template-columns:repeat(3,minmax(0,1fr))}.message-form textarea{scroll-margin:12px}}
+
+/* v112: keep the actual input and send controls above a mobile IME. */
+#composerSlot{min-width:0}
+.message-form.ime-pinned{position:fixed!important;z-index:32;top:var(--ime-top,0px);left:var(--ime-left,8px);width:var(--ime-width,calc(100% - 16px));max-height:var(--ime-max-height,100dvh);margin:0;overflow:auto;overscroll-behavior:contain;box-shadow:0 0 0 1px #aea3f3,0 6px 24px #51466d38;background:#fff;scroll-behavior:auto}
+.message-form.ime-pinned textarea{font-size:16px;min-height:44px;max-height:min(100px,30dvh);overflow:auto}
+.message-form.ime-pinned .message-controls{flex-wrap:wrap;gap:5px}
+.message-form.ime-pinned .input-helper{display:none}
+.message-form.ime-pinned .photo-chooser{position:static;min-width:0;width:100%;box-shadow:none}
