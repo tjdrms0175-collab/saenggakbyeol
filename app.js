@@ -942,7 +942,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     $('#cameraVideoPlaceholder').textContent = '카메라를 연결하고 있어요…';
     $('#cameraStatus').textContent = '카메라 권한 요청이 나타나면 허용해 주세요.';
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
-      $('#cameraStatus').textContent = '이 앱에서 카메라 직접 열기를 지원하지 않아요. 아래 카메라 앱 또는 앨범 버튼을 이용해 주세요.';
+      $('#cameraStatus').textContent = '이 앱에서 카메라 직접 열기를 지원하지 않아요. 휴대폰 카메라로 찍은 뒤 앨범에서 선택하거나 시스템 촬영을 시도해 주세요.';
       $('#cameraVideoPlaceholder').textContent = '카메라 직접 열기 미지원';
       return;
     }
@@ -971,7 +971,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       const denied = ['NotAllowedError','SecurityError','PermissionDeniedError'].includes(error?.name);
       $('#cameraStatus').textContent = denied
         ? '카메라 권한이 거부됐어요. 갤럭시 설정과 브라우저 사이트 권한을 확인하거나 아래 앨범에서 선택해 주세요.'
-        : '카메라를 직접 열지 못했어요. 휴대폰 카메라 앱이나 앨범에서 선택해 주세요.';
+        : '카메라를 직접 열지 못했어요. 시스템 촬영을 시도하거나 휴대폰 카메라로 찍은 뒤 앨범에서 선택해 주세요.';
       $('#cameraVideoPlaceholder').textContent = '카메라를 사용할 수 없어요';
     }
   }
@@ -1468,7 +1468,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   $('#understoodBtn').addEventListener('click', markUnderstood);
   $('#newProblemBtn').addEventListener('click', () => { if (!state.busy) { resetConversation(); $('#messageInput').focus(); } });
   $('#photoMenuBtn').addEventListener('click', togglePhotoMenu);
-  $('#takePhotoBtn').addEventListener('click', () => openDevicePhotoPicker(true));
+  $('#takePhotoBtn').addEventListener('click', startCameraCapture);
   $('#choosePhotoBtn').addEventListener('click', () => openDevicePhotoPicker(false));
   $('#cameraSnapBtn').addEventListener('click', snapInAppCamera);
   $('#cameraCloseBtn').addEventListener('click', closeCameraCapture);

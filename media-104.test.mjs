@@ -10,7 +10,7 @@ test('table values preserved without solution',()=>{
  const r=parsePhotoReading(JSON.stringify({has_question:true,question:'표를 보고 질문에 답하세요.',visual_context:'열: 과일, 개수. 행: 사과 12, 포도 8.'}));
  assert.match(r.problem,/사과 12, 포도 8/); assert.match(PHOTO_READ_PROMPT,/계산, 정답 및 풀이를 절대 기록하지 마세요/);
 });
-test('native picker and opt-in speech control',()=>{
+test('direct camera, separate gallery and opt-in speech control',()=>{
  const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
- assert.match(app,/SpeechSynthesisUtterance\(message\)/); assert.match(app,/takePhotoBtn'\)\.addEventListener\('click', \(\) => openDevicePhotoPicker\(true\)\)/);
+ assert.match(app,/SpeechSynthesisUtterance\(message\)/); assert.match(app,/takePhotoBtn'\)\.addEventListener\('click', startCameraCapture\)/); assert.match(app,/choosePhotoBtn'\)\.addEventListener\('click', \(\) => openDevicePhotoPicker\(false\)\)/); assert.match(app,/getUserMedia\(\{video:\{facingMode:\{ideal:'environment'\}/); assert.match(app,/attachPhotoDataUrl\(dataUrl,'camera'\)/);
 });
