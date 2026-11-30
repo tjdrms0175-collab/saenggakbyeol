@@ -11,8 +11,8 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
   <meta name="description" content="자세한 힌트와 정답 확인으로 스스로 풀게 돕는 초등·중학생용 AI 선생님" />
   <title>생각별 ✨ | AI 홈 과외 선생님</title>
-  <link rel="stylesheet" href="./styles.css?v=112" />
-  <script type="module" src="./app.js?v=112"></script>
+  <link rel="stylesheet" href="./styles.css?v=113" />
+  <script type="module" src="./app.js?v=113"></script>
 </head>
 <body>
   <div class="background-blob blob-a" aria-hidden="true"></div>
@@ -271,10 +271,21 @@
       </div>
       <p id="cameraStatus" class="camera-status" role="status" aria-live="polite">카메라 사용 권한을 요청할 수 있어요.</p>
       <div class="camera-control-buttons">
-        <button type="button" id="cameraSnapBtn" class="camera-snap-button" disabled>📸 촬영해서 첨부</button>
+        <button type="button" id="cameraSnapBtn" class="camera-snap-button" disabled>📸 촬영해서 자르기</button>
         <button type="button" id="cameraNativeBtn" class="camera-native-button">기본 카메라로 촬영</button>
         <button type="button" id="cameraGalleryBtn" class="camera-native-button">앨범에서 선택</button>
       </div>
+    </section>
+  </div>
+  <div class="modal-backdrop capture-backdrop" id="photoCropModal" hidden>
+    <section class="modal photo-crop-panel" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+      <div class="modal-header"><div><span class="modal-eyebrow">문제 사진 편집</span><h2 id="cropTitle">사진 자르기</h2></div><button type="button" class="close-modal" id="cropCloseBtn" aria-label="취소">×</button></div>
+      <p id="cropStatus" class="crop-status" role="status">문제에 맞춰 범위를 조절해 주세요.</p>
+      <div class="crop-workspace"><div id="cropStage" class="crop-stage" hidden>
+        <canvas id="cropCanvas" aria-label="문제 사진 미리보기"></canvas>
+        <div id="cropSelection" class="crop-selection"><span data-crop-corner="nw"></span><span data-crop-corner="ne"></span><span data-crop-corner="sw"></span><span data-crop-corner="se"></span></div>
+      </div></div>
+      <div class="crop-actions"><button type="button" id="cropResetBtn" disabled>전체 선택</button><button type="button" id="cropCancelBtn">취소</button><button type="button" id="cropUseBtn" disabled>사진 사용</button></div>
     </section>
   </div>
 </body>

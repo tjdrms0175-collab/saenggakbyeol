@@ -22,9 +22,9 @@ test('new quantities, not hardcoded test answers',()=>{for(let n=2;n<=10;n++)for
 test('invalid geometry and invalid ruler marks are rejected',()=>{for(const v of [{type:'triangle_height',base:'10cm',height:'6cm',foot:101},{type:'triangle_height',base:'0cm',height:'6cm',foot:50},{type:'ruler',max:8,step:0,items:[]},{type:'pie_chart',items:[{label:'a',color:'red',percent:100}]}])assert.equal(validateVisual(v),null);});
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-test('camera bridge retries busy page, accepts valid attachment once, refuses invalid photo',()=>{
+test('camera bridge retries busy page, accepts valid crop session once, refuses invalid photo',()=>{
  const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');const code=app.match(/window\.receiveNativeProblemPhoto=\(dataUrl\)=>\{[^\n]+\};/)[0];
- let n=0;const state={busy:true,photo:null},modal={hidden:true},ctx={state,window:{},photoPreparing:false,$:()=>modal,attachPhotoDataUrl:(dataUrl)=>{if(!dataUrl.startsWith('data:image/jpeg;base64,'))throw Error();n++;state.photo={dataUrl};}};
+ let n=0;const state={busy:true,photo:null},modal={hidden:true},ctx={state,window:{},photoPreparing:false,$:()=>modal,openNativePhotoCrop:(dataUrl)=>{if(!dataUrl.startsWith('data:image/jpeg;base64,'))return false;if(state.photo?.dataUrl!==dataUrl){n++;state.photo={dataUrl};}return true;}};
  runInNewContext(code,ctx);const receive=ctx.window.receiveNativeProblemPhoto,photo='data:image/jpeg;base64,abc';assert.equal(receive(photo),false);state.busy=false;modal.hidden=false;assert.equal(receive(photo),false);modal.hidden=true;assert.equal(receive('bad'),false);assert.equal(receive(photo),true);assert.equal(receive(photo),true);assert.equal(n,1);
 });
 test('discarded chart does not become unverified ruler fact in tutor context',()=>{const q='두 색종이의 길이를 비교해 보세요. 파란색은 분홍색보다 몇 cm 더 깁니까?';const v={type:'bar_chart',labels:['파란색','분홍색'],values:[7,5],min:0,max:8,step:1,unit:'cm'};const r=read(q,v,'막대그래프: 파란색 7cm, 분홍색 5cm');assert.equal(r.visualData,null);assert.doesNotMatch(r.problem,/7cm|5cm/);assert.match(r.warning,/눈금/);});

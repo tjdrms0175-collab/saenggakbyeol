@@ -992,7 +992,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       try { await video.play(); } catch (_) { /* Some browsers play automatically once metadata arrives. */ }
       if (session !== cameraOpenRequest || modal.hidden) return;
       $('#cameraVideoPlaceholder').hidden = true;
-      $('#cameraStatus').textContent = '문제를 화면 안에 맞추고 촬영해서 첨부를 눌러 주세요.';
+      $('#cameraStatus').textContent = '문제를 화면 안에 맞추고 촬영해서 자르기를 눌러 주세요.';
       $('#cameraSnapBtn').disabled = false;
     } catch (error) {
       if (session !== cameraOpenRequest) return;
@@ -1032,6 +1032,90 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     requestAnimationFrame(()=>{if(state.photo?.dataUrl===dataUrl)$('#photoPreview').scrollIntoView({block:'nearest',behavior:'instant'});});
     showToast(origin === 'camera' ? '📷 촬영 사진이 첨부됐어요! 이제 보내기를 눌러 주세요.' : '🖼️ 사진을 첨부했어요! 이제 보내기를 눌러 주세요.');
   }
+  // v113: crop locally before the existing attachment/AI pipeline.
+  let cropSession = null, cropDrag = null;
+  const fullCrop = () => ({x:0,y:0,w:1,h:1});
+  const clampCrop = (v,min,max) => Math.max(min,Math.min(max,v));
+  function paintCrop() {
+    const r=cropSession.rect, box=$('#cropSelection');
+    Object.assign(box.style,{left:`${r.x*100}%`,top:`${r.y*100}%`,width:`${r.w*100}%`,height:`${r.h*100}%`});
+  }
+  function closePhotoCrop() {
+    const session=cropSession; cropSession=null; cropDrag=null;
+    session?.decoded?.release();
+    if(session?.image) {session.image.onload=null;session.image.onerror=null;session.image.removeAttribute('src');}
+    const preview=$('#cropCanvas');preview.width=1;preview.height=1;
+    $('#photoCropModal').hidden=true; document.body.style.overflow='';
+  }
+  function beginPhotoCrop(origin, nativeData=null) {
+    if(cropSession) throw Error('crop-already-open');
+    dismissComposerKeyboard();closePhotoMenu();
+    const session={origin,nativeData,rect:fullCrop(),decoded:null};cropSession=session;
+    $('#cropStage').hidden=true;$('#cropUseBtn').disabled=true;$('#cropResetBtn').disabled=true;
+    $('#cropStatus').textContent='사진을 불러오는 중이에요.';
+    $('#photoCropModal').hidden=false;document.body.style.overflow='hidden';
+    return session;
+  }
+  function setCropSource(session,decoded) {
+    if(cropSession!==session){decoded.release();return;}
+    session.decoded=decoded;
+    const preview=$('#cropCanvas'), scale=Math.min(1,1200/Math.max(decoded.width,decoded.height));
+    preview.width=Math.max(1,Math.round(decoded.width*scale));preview.height=Math.max(1,Math.round(decoded.height*scale));
+    $('#cropStage').style.setProperty('--crop-width',`${preview.width}px`);
+    $('#cropStage').style.setProperty('--crop-vh',`${48*preview.width/preview.height}vh`);
+    $('#cropStage').style.setProperty('--crop-dvh',`${48*preview.width/preview.height}dvh`);
+    preview.getContext('2d').drawImage(decoded.source,0,0,preview.width,preview.height);
+    $('#cropStage').hidden=false;paintCrop();$('#cropUseBtn').disabled=false;$('#cropResetBtn').disabled=false;
+    $('#cropStatus').textContent='모서리를 움직여 문제, 보기, 그림이 모두 들어오게 해 주세요.';
+  }
+  function openPhotoCrop(decoded,origin) {
+    let session;
+    try {session=beginPhotoCrop(origin);setCropSource(session,decoded);}
+    catch(error){if(session)closePhotoCrop();else decoded.release();throw error;}
+  }
+  function openNativePhotoCrop(dataUrl) {
+    if(!/^data:image\/(?:jpeg|png|webp);base64,/.test(dataUrl)||dataUrl.length>4*1024*1024)return false;
+    if(cropSession)return cropSession.nativeData===dataUrl;
+    const session=beginPhotoCrop('camera',dataUrl), image=new Image();session.image=image;
+    image.onload=()=>{if(cropSession!==session)return;try{if(!image.naturalWidth||!image.naturalHeight)throw Error('decode');setCropSource(session,{source:image,width:image.naturalWidth,height:image.naturalHeight,release:()=>{}});}catch{closePhotoCrop();showToast('사진을 열지 못했어요. 다시 촬영해 주세요.');}};
+    image.onerror=()=>{if(cropSession===session){closePhotoCrop();showToast('사진을 열지 못했어요. 다시 촬영해 주세요.');}};
+    image.src=dataUrl;return true;
+  }
+  function cropPoint(event) {
+    const b=$('#cropCanvas').getBoundingClientRect();
+    return {x:clampCrop((event.clientX-b.left)/b.width,0,1),y:clampCrop((event.clientY-b.top)/b.height,0,1)};
+  }
+  function startCropDrag(event) {
+    if(!cropSession?.decoded||cropDrag||event.button!==0)return;
+    const p=cropPoint(event),r={...cropSession.rect}, corner=event.target.dataset.cropCorner;
+    const inside=p.x>=r.x&&p.x<=r.x+r.w&&p.y>=r.y&&p.y<=r.y+r.h;
+    const full=r.w===1&&r.h===1;
+    cropDrag={id:event.pointerId,p,r,mode:corner||(inside&&!full?'move':'new')};
+    event.currentTarget.setPointerCapture(event.pointerId);event.preventDefault();
+  }
+  function moveCropDrag(event) {
+    if(!cropSession||cropDrag?.id!==event.pointerId)return;
+    const p=cropPoint(event),{r,mode,p:start}=cropDrag, min=.04;
+    let x=r.x,y=r.y,right=r.x+r.w,bottom=r.y+r.h;
+    if(mode==='move') {x=clampCrop(r.x+p.x-start.x,0,1-r.w);y=clampCrop(r.y+p.y-start.y,0,1-r.h);right=x+r.w;bottom=y+r.h;}
+    else if(mode==='new') {if(Math.abs(p.x-start.x)<min||Math.abs(p.y-start.y)<min)return;x=Math.min(p.x,start.x);y=Math.min(p.y,start.y);right=Math.max(p.x,start.x);bottom=Math.max(p.y,start.y);}
+    else {if(mode.includes('w'))x=clampCrop(p.x,0,right-min);else right=clampCrop(p.x,x+min,1);if(mode.includes('n'))y=clampCrop(p.y,0,bottom-min);else bottom=clampCrop(p.y,y+min,1);}
+    cropSession.rect={x,y,w:right-x,h:bottom-y};paintCrop();event.preventDefault();
+  }
+  function finishCropDrag(event){if(cropDrag?.id===event.pointerId)cropDrag=null;}
+  function usePhotoCrop() {
+    const session=cropSession;if(!session?.decoded||state.busy)return;
+    const {source,width,height}=session.decoded,r=session.rect;
+    try {
+      const x=Math.floor(r.x*width),y=Math.floor(r.y*height),w=Math.min(width-x,Math.max(1,Math.ceil((r.x+r.w)*width)-x)),h=Math.min(height-y,Math.max(1,Math.ceil((r.y+r.h)*height)-y));
+      const scale=Math.min(1,1500/Math.max(w,h)),canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+      const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(source,x,y,w,h,0,0,canvas.width,canvas.height);
+      const dataUrl=makePhotoDataUrl(canvas);
+      attachPhotoDataUrl(dataUrl,session.origin);closePhotoCrop();
+    }catch{$('#cropStatus').textContent='사진을 자르지 못했어요. 범위를 넓히거나 다시 선택해 주세요.';}
+  }
   function snapInAppCamera() {
     const video=$('#cameraLiveVideo');
     if (!cameraStream || !video.videoWidth || !video.videoHeight) {
@@ -1040,15 +1124,15 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     }
     try {
       const canvas=document.createElement('canvas');
-      const scale=Math.min(1,1500/Math.max(video.videoWidth,video.videoHeight));
+      const scale=Math.min(1,2400/Math.max(video.videoWidth,video.videoHeight));
       canvas.width=Math.max(1,Math.round(video.videoWidth*scale));
       canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
       canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
-      const dataUrl=makePhotoDataUrl(canvas);
-      attachPhotoDataUrl(dataUrl,'camera');
       closeCameraCapture();
+      openPhotoCrop({source:canvas,width:canvas.width,height:canvas.height,release:()=>{}},'camera');
     } catch (error) {
-      $('#cameraStatus').textContent = '촬영한 사진을 처리하지 못했어요. 앨범에서 선택하거나 다시 촬영해 주세요.';
+      if($('#cameraCaptureModal').hidden)showToast('촬영한 사진을 처리하지 못했어요. 다시 촬영해 주세요.');
+      else $('#cameraStatus').textContent = '촬영한 사진을 처리하지 못했어요. 앨범에서 선택하거나 다시 촬영해 주세요.';
     }
   }
   async function decodePhoto(file) {
@@ -1075,7 +1159,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   let photoPreparing=false;
   async function prepareImage(file, origin = 'gallery') {
     if (!file) return;
-    if(state.busy||photoPreparing){showToast('다른 요청이 진행 중이에요. 완료된 뒤 다시 첨부해 주세요.');return;}
+    if(state.busy||photoPreparing||cropSession){showToast('다른 요청이 진행 중이에요. 완료된 뒤 다시 첨부해 주세요.');return;}
     if (file.type && !/^image\//.test(file.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '')) {
       showToast('이미지 파일을 골라 주세요.'); return;
     }
@@ -1086,16 +1170,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       voice.listening && stopListening();
       voiceNotice('📷 사진을 확인하는 중이에요. 잠시 기다려 주세요.');
       decoded = await decodePhoto(file);
-      const canvas = document.createElement('canvas');
-      const scale = Math.min(1, 1500 / Math.max(decoded.width, decoded.height));
-      canvas.width = Math.max(1, Math.round(decoded.width * scale));
-      canvas.height = Math.max(1, Math.round(decoded.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw Error('canvas-unavailable');
-      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(decoded.source, 0, 0, canvas.width, canvas.height);
-      const dataUrl = makePhotoDataUrl(canvas);
-      attachPhotoDataUrl(dataUrl, origin);
+      const owned=decoded;decoded=null;
+      openPhotoCrop(owned,origin);
     } catch (error) {
       voiceNotice('사진을 읽지 못했어요. 다른 사진이나 JPG 촬영 모드를 사용해 주세요.', 'error');
       showToast('사진을 읽지 못했어요. 카메라가 HEIC 형식이면 JPG로 변경해 주세요.');
@@ -1145,6 +1221,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     (id === 'parentModal' ? $('#parentModal .close-modal') : modal.querySelector('.close-modal')).focus({preventScroll:true});
   }
   function closeModal(id, { restoreFocus = true } = {}) {
+    if(id==='photoCropModal'){closePhotoCrop();return;}
     $(`#${id}`).hidden = true;
     document.body.style.overflow = '';
     if (id === 'parentModal') resetParentSession();
@@ -1580,6 +1657,13 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   $('#takePhotoBtn').addEventListener('click', openPreferredCamera);
   $('#inAppPhotoBtn').addEventListener('click', startCameraCapture);
   $('#choosePhotoBtn').addEventListener('click', () => openDevicePhotoPicker(false));
+  $('#cropCloseBtn').addEventListener('click',closePhotoCrop);
+  $('#cropCancelBtn').addEventListener('click',closePhotoCrop);
+  $('#cropResetBtn').addEventListener('click',()=>{if(cropSession?.decoded){cropSession.rect=fullCrop();paintCrop();}});
+  $('#cropUseBtn').addEventListener('click',usePhotoCrop);
+  $('#cropStage').addEventListener('pointerdown',startCropDrag);
+  $('#cropStage').addEventListener('pointermove',moveCropDrag);
+  for(const type of ['pointerup','pointercancel','lostpointercapture'])$('#cropStage').addEventListener(type,finishCropDrag);
   $('#cameraSnapBtn').addEventListener('click', snapInAppCamera);
   $('#cameraCloseBtn').addEventListener('click', closeCameraCapture);
   $('#cameraCaptureModal').addEventListener('click', event => { if (event.target.id === 'cameraCaptureModal') closeCameraCapture(); });
@@ -1617,8 +1701,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   updateMode();
   initVoice();
   updateProgress();
-  // Native camera result is acknowledged only after the actual attachment is set.
+  // Native camera result is acknowledged after the crop editor takes ownership.
   // No learner photo is written into localStorage/sessionStorage or the service worker.
-  window.receiveNativeProblemPhoto=(dataUrl)=>{if(state.busy||photoPreparing||!$('#photoReadModal').hidden)return false;try{if(state.photo?.dataUrl!==dataUrl)attachPhotoDataUrl(dataUrl,'camera');return true;}catch{return false;}};
+  window.receiveNativeProblemPhoto=(dataUrl)=>{if(state.busy||photoPreparing||!$('#photoReadModal').hidden)return false;try{return openNativePhotoCrop(dataUrl);}catch{return false;}};
   if(window.AndroidVoice){if(!window.AndroidVoice.capturePhoto)$('#takePhotoBtn').textContent='📸 카메라로 촬영 (안정 모드)';window.AndroidVoice.photoReady?.();}
 })();
