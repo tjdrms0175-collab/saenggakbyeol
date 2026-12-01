@@ -299,19 +299,7 @@
 .message-form.ime-pinned .input-helper{display:none}
 .message-form.ime-pinned .photo-chooser{position:static;min-width:0;width:100%;box-shadow:none}
 
-/* v113: local photo crop, responsive touch handles. */
-.photo-crop-panel{width:min(100%,560px);padding:18px;max-height:calc(100dvh - 24px);overflow:auto}
-.crop-status{font-size:13px;color:#6e648b;line-height:1.5;margin:12px 0}
-.crop-workspace{display:flex;justify-content:center;align-items:center;background:#29243d;border-radius:12px;padding:14px;overflow:hidden;min-height:60px}
-.crop-stage{position:relative;display:inline-block;line-height:0;max-width:100%;width:min(100%,var(--crop-width),var(--crop-vh));width:min(100%,var(--crop-width),var(--crop-dvh));touch-action:none;user-select:none;cursor:crosshair}
-#cropCanvas{display:block;width:100%;height:auto;pointer-events:none}
-.crop-selection{position:absolute;outline:2px solid #fff;box-shadow:0 0 0 150vmax #0009;pointer-events:none}
-.crop-selection span{position:absolute;width:40px;height:40px;display:grid;place-items:center;pointer-events:auto;touch-action:none;z-index:1;cursor:grab}
-.crop-selection span::after{content:'';width:18px;height:18px;background:#fff;border:3px solid #8272e5;border-radius:5px;box-shadow:0 1px 5px #0008}
-.crop-selection [data-crop-corner=nw]{left:0;top:0;transform:translate(-50%,-50%)}
-.crop-selection [data-crop-corner=ne]{right:0;top:0;transform:translate(50%,-50%)}
-.crop-selection [data-crop-corner=sw]{left:0;bottom:0;transform:translate(-50%,50%)}
-.crop-selection [data-crop-corner=se]{right:0;bottom:0;transform:translate(50%,50%)}
-.crop-actions{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:8px;margin-top:16px}
-.crop-actions button{min-height:46px;padding:8px;border-radius:12px;background:#f2effa;color:#6253a6;font-weight:800;font-size:14px}
-#cropUseBtn{background:#8272e5;color:#fff} .crop-actions button:disabled{opacity:.5}
+/* Web-only inline banner: no overlay, no fixed positioning, no input obstruction. */
+.web-ad-banner{max-width:970px;margin:32px auto 0;padding:12px 0;text-align:center;min-width:0;border-top:1px solid #e7e4ef}
+.web-ad-label{display:block;color:#686477;font-size:11px;margin-bottom:8px}
+.web-ad-unit{display:block;width:100%}

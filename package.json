@@ -6,7 +6,7 @@
   "description": "Grade-aware Socratic tutor across Korean, math, social studies, science, and English; AI-first answer safety",
   "scripts": {
     "start": "node server.mjs",
-    "check": "node --check app.js && node --check server.mjs && node --check tutor-engine.mjs && node --check hint-safety.mjs && node --check photo-reader.mjs && node --check supabase-usage.mjs && node --check ai-report.mjs && node --check quota104.mjs && node --check visual-hints.mjs && node --check scope-guard.mjs",
+    "check": "node --check web-ads.js && node --check web-ads.mjs && node --check app.js && node --check server.mjs && node --check tutor-engine.mjs && node --check hint-safety.mjs && node --check photo-reader.mjs && node --check supabase-usage.mjs && node --check ai-report.mjs && node --check quota104.mjs && node --check visual-hints.mjs && node --check scope-guard.mjs",
     "test": "node --test final-vs-step.test.mjs gemini-failover.test.mjs grade-all-subjects.test.mjs hint-safety-integration.test.mjs parent-mode.test.mjs reconnect-integration.test.mjs router-integration.test.mjs tutor-engine.test.mjs usage-guard.test.mjs supabase-usage.test.mjs supabase-usage-integration.test.mjs v39-safety.test.mjs ai-report.test.mjs v36-cost-optimized.test.mjs v40-input-efficiency.test.mjs v41-security.test.mjs v42-security-improvements.test.mjs media-104.test.mjs quota104.test.mjs visual-hints.test.mjs visual-hints-106.test.mjs visual-recovery-109.test.mjs scope-guard.test.mjs middle-112.test.mjs"
   },
   "engines": {

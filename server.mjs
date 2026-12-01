@@ -12,6 +12,7 @@ import { runTutorFlow, runAnswerRevealFlow, TutorEngineError, HintQualityError, 
 import { parsePhotoReading, PhotoReadError, PHOTO_READ_PROMPT } from './photo-reader.mjs';
 import { makeUsageStore, UsageStorageError } from './supabase-usage.mjs';
 import {localScope,scopeDenial} from './scope-guard.mjs';
+import {adConfig, appUserAgent, BASE_CSP, AD_CSP} from './web-ads.mjs';
 import {quota104} from './quota104.mjs';
 import { submitAiReport, ReportStorageError, REPORT_REASONS } from './ai-report.mjs';
 
@@ -829,6 +830,8 @@ const STATIC = new Map([
   ['/index.html', ['index.html', 'text/html; charset=utf-8']],
   ['/privacy.html', ['privacy.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
+  ['/web-ads.js', ['web-ads.js', 'text/javascript; charset=utf-8']],
+  ['/web-ads.mjs', ['web-ads.mjs', 'text/javascript; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/visual-hints.mjs', ['visual-hints.mjs', 'text/javascript; charset=utf-8']],
   ['/sw.js', ['sw.js', 'text/javascript; charset=utf-8']],
@@ -850,6 +853,15 @@ const server = http.createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url || '/', 'http://localhost'); }
   catch { return json(res,400,{error:'잘못된 요청 주소예요.'}); }
+  const ads = adConfig();
+  const browserAds = ads.enabled && !appUserAgent(String(req.headers['user-agent'] || ''));
+  if (url.pathname === '/api/web-ads' && req.method === 'GET') {
+    return json(res, 200, browserAds ? ads : {enabled:false});
+  }
+  if (url.pathname === '/ads.txt' && ['GET','HEAD'].includes(req.method) && ads.client) {
+    res.writeHead(200, {'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});
+    return res.end(req.method === 'HEAD' ? undefined : `google.com, ${ads.client.slice(3)}, DIRECT, f08c47fec0942fa0\n`);
+  }
   // Every JSON API mutation has the same browser-origin and media-type gate.
   // This reduces CSRF/drive-by browser traffic; it does not authenticate users.
   if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
@@ -1016,11 +1028,15 @@ const server = http.createServer(async (req, res) => {
   const entry = STATIC.get(url.pathname);
   if (!entry) return json(res, 404, { error: '페이지를 찾을 수 없어요.' });
   try {
-    const data = await fs.readFile(path.join(DIR, entry[0]));
+    const isHome = entry[0] === 'index.html';
+    let data = await fs.readFile(path.join(DIR, entry[0]));
+    if (isHome && ads.client) {
+      data = Buffer.from(data.toString('utf8').replace('</head>', `<meta name="google-adsense-account" content="${ads.client}">\n</head>`));
+    }
     res.writeHead(200, { 'Content-Type': entry[1], 'Content-Length': data.length,
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
       'Cache-Control': url.pathname === '/sw.js' ? 'no-cache' : 'no-store',
-      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" });
+      'Content-Security-Policy': isHome && browserAds ? AD_CSP : BASE_CSP });
     res.end(req.method === 'HEAD' ? undefined : data);
   } catch (_) { json(res, 500, { error: '파일을 읽지 못했어요.' }); }
 });
