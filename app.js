@@ -784,6 +784,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       usedModel:typeof result.model==='string'?result.model:'', geminiRoute:result.geminiRoute||null };
   }
   async function sendMessage(text, { fromHintButton = false, fromRecheck = false, photoReviewed = false, visual = null, tutorText = null } = {}) {
+    if(cropSession){showToast('사진 편집을 먼저 완료해 주세요.');return;}
     if (state.busy) return;
     cancelAnswerScroll();
     const typed = (text || '').trim().slice(0, 1600);
@@ -923,7 +924,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   }
   function openDevicePhotoPicker(camera) {
     closePhotoMenu();
-    if (state.busy) return;
+    if (state.busy || cropSession) return;
     dismissComposerKeyboard();
     const input = camera ? $('#cameraInput') : $('#photoInput');
     input.value = '';
@@ -947,7 +948,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   }
   // The 105 Android wrapper already supports native ACTION_IMAGE_CAPTURE.
   // Prefer it to WebView getUserMedia (which may select an ultrawide sensor).
-  function openPreferredCamera(){closePhotoMenu();if(state.busy)return;dismissComposerKeyboard();if(window.AndroidVoice?.capturePhoto){window.AndroidVoice.capturePhoto();return;}startCameraCapture();}
+  function openPreferredCamera(){closePhotoMenu();if(state.busy||cropSession)return;dismissComposerKeyboard();if(window.AndroidVoice?.capturePhoto){try{window.AndroidVoice.capturePhoto();return;}catch{}}openDevicePhotoPicker(true);}
   const lensRank=label=>/ultra|0\.5|0\.6|초광각|ultrawide|telephoto|망원|front|전면/i.test(label)?-1:/main|primary|standard|1\.0x|기본|표준/i.test(label)?2:/back|rear|environment|후면/i.test(label)?1:0;
   async function normalizeRearCamera(stream,session){
     try{const track=stream.getVideoTracks()[0];const current=track.getSettings();const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'&&d.deviceId&&lensRank(d.label)>0).sort((a,b)=>lensRank(b.label)-lensRank(a.label));
@@ -957,9 +958,18 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       const selected=stream.getVideoTracks()[0],caps=selected.getCapabilities?.();if(caps?.zoom&&caps.zoom.min<=1&&caps.zoom.max>=1)await selected.applyConstraints({advanced:[{zoom:1}]}).catch(()=>{});
     }catch{}return stream;
   }
+  function hasCameraFrame(video) {return video.readyState>=2 && video.videoWidth>0 && video.videoHeight>0;}
+  async function waitForCameraFrame(video,session,timeout=8000) {
+    const end=Date.now()+timeout;
+    while(session===cameraOpenRequest && Date.now()<end){
+      if(hasCameraFrame(video))return true;
+      await new Promise(resolve=>setTimeout(resolve,80));
+    }
+    return session===cameraOpenRequest && hasCameraFrame(video);
+  }
   async function startCameraCapture() {
     closePhotoMenu();
-    if (state.busy) return;
+    if (state.busy || cropSession) return;
     dismissComposerKeyboard();
     const modal = $('#cameraCaptureModal');
     modal.hidden = false;
@@ -989,13 +999,17 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       cameraStream = stream;
       const video = $('#cameraLiveVideo');
       video.srcObject = stream;
-      try { await video.play(); } catch (_) { /* Some browsers play automatically once metadata arrives. */ }
+      video.muted=true;video.playsInline=true;
+      try { Promise.resolve(video.play()).catch(()=>{}); } catch (_) {}
+      const ready=await waitForCameraFrame(video,session);
       if (session !== cameraOpenRequest || modal.hidden) return;
+      if(!ready)throw Error('camera-frame-timeout');
       $('#cameraVideoPlaceholder').hidden = true;
       $('#cameraStatus').textContent = '문제를 화면 안에 맞추고 촬영해서 자르기를 눌러 주세요.';
       $('#cameraSnapBtn').disabled = false;
     } catch (error) {
       if (session !== cameraOpenRequest) return;
+      stopCameraTracks();
       const denied = ['NotAllowedError','SecurityError','PermissionDeniedError'].includes(error?.name);
       $('#cameraStatus').textContent = denied
         ? '카메라 권한이 거부됐어요. 갤럭시 설정과 브라우저 사이트 권한을 확인하거나 아래 앨범에서 선택해 주세요.'
@@ -1051,7 +1065,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     if(cropSession) throw Error('crop-already-open');
     dismissComposerKeyboard();closePhotoMenu();
     const session={origin,nativeData,rect:fullCrop(),decoded:null};cropSession=session;
-    $('#cropStage').hidden=true;$('#cropUseBtn').disabled=true;$('#cropResetBtn').disabled=true;
+    $('#cropStage').hidden=true;$('#cropUseBtn').disabled=true;$('#cropResetBtn').disabled=true;$('#cropRotateBtn').disabled=true;
     $('#cropStatus').textContent='사진을 불러오는 중이에요.';
     $('#photoCropModal').hidden=false;document.body.style.overflow='hidden';
     return session;
@@ -1065,7 +1079,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     $('#cropStage').style.setProperty('--crop-vh',`${48*preview.width/preview.height}vh`);
     $('#cropStage').style.setProperty('--crop-dvh',`${48*preview.width/preview.height}dvh`);
     preview.getContext('2d').drawImage(decoded.source,0,0,preview.width,preview.height);
-    $('#cropStage').hidden=false;paintCrop();$('#cropUseBtn').disabled=false;$('#cropResetBtn').disabled=false;
+    $('#cropStage').hidden=false;paintCrop();$('#cropUseBtn').disabled=false;$('#cropResetBtn').disabled=false;$('#cropRotateBtn').disabled=false;
     $('#cropStatus').textContent='모서리를 움직여 문제, 보기, 그림이 모두 들어오게 해 주세요.';
   }
   function openPhotoCrop(decoded,origin) {
@@ -1076,6 +1090,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   function openNativePhotoCrop(dataUrl) {
     if(!/^data:image\/(?:jpeg|png|webp);base64,/.test(dataUrl)||dataUrl.length>4*1024*1024)return false;
     if(cropSession)return cropSession.nativeData===dataUrl;
+    if(!$('#cameraCaptureModal').hidden)closeCameraCapture();
     const session=beginPhotoCrop('camera',dataUrl), image=new Image();session.image=image;
     image.onload=()=>{if(cropSession!==session)return;try{if(!image.naturalWidth||!image.naturalHeight)throw Error('decode');setCropSource(session,{source:image,width:image.naturalWidth,height:image.naturalHeight,release:()=>{}});}catch{closePhotoCrop();showToast('사진을 열지 못했어요. 다시 촬영해 주세요.');}};
     image.onerror=()=>{if(cropSession===session){closePhotoCrop();showToast('사진을 열지 못했어요. 다시 촬영해 주세요.');}};
@@ -1103,6 +1118,15 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
     cropSession.rect={x,y,w:right-x,h:bottom-y};paintCrop();event.preventDefault();
   }
   function finishCropDrag(event){if(cropDrag?.id===event.pointerId)cropDrag=null;}
+  function rotatePhotoCrop() {
+    const session=cropSession;if(!session?.decoded)return;
+    const original=session.decoded;
+    try{const next=document.createElement('canvas'),scale=Math.min(1,3000/Math.max(original.width,original.height));
+      next.width=Math.max(1,Math.round(original.height*scale));next.height=Math.max(1,Math.round(original.width*scale));
+      const ctx=next.getContext('2d');ctx.translate(next.width,0);ctx.rotate(Math.PI/2);ctx.drawImage(original.source,0,0,next.height,next.width);
+      session.rect=fullCrop();setCropSource(session,{source:next,width:next.width,height:next.height,release:()=>{}});original.release();
+    }catch{$('#cropStatus').textContent='사진을 회전하지 못했어요.';}
+  }
   function usePhotoCrop() {
     const session=cropSession;if(!session?.decoded||state.busy)return;
     const {source,width,height}=session.decoded,r=session.rect;
@@ -1118,7 +1142,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   }
   function snapInAppCamera() {
     const video=$('#cameraLiveVideo');
-    if (!cameraStream || !video.videoWidth || !video.videoHeight) {
+    if (!cameraStream || !hasCameraFrame(video)) {
       $('#cameraStatus').textContent = '카메라 화면을 불러오는 중이에요. 화면이 보이면 다시 눌러 주세요.';
       return;
     }
@@ -1127,12 +1151,13 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
       const scale=Math.min(1,2400/Math.max(video.videoWidth,video.videoHeight));
       canvas.width=Math.max(1,Math.round(video.videoWidth*scale));
       canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+      $('#cameraSnapBtn').disabled=true;
       canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
       closeCameraCapture();
       openPhotoCrop({source:canvas,width:canvas.width,height:canvas.height,release:()=>{}},'camera');
     } catch (error) {
       if($('#cameraCaptureModal').hidden)showToast('촬영한 사진을 처리하지 못했어요. 다시 촬영해 주세요.');
-      else $('#cameraStatus').textContent = '촬영한 사진을 처리하지 못했어요. 앨범에서 선택하거나 다시 촬영해 주세요.';
+      else {$('#cameraStatus').textContent = '촬영한 사진을 처리하지 못했어요. 앨범에서 선택하거나 다시 촬영해 주세요.';$('#cameraSnapBtn').disabled=!hasCameraFrame(video);}
     }
   }
   async function decodePhoto(file) {
@@ -1222,6 +1247,7 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   }
   function closeModal(id, { restoreFocus = true } = {}) {
     if(id==='photoCropModal'){closePhotoCrop();return;}
+    if(id==='cameraCaptureModal'){closeCameraCapture();return;}
     $(`#${id}`).hidden = true;
     document.body.style.overflow = '';
     if (id === 'parentModal') resetParentSession();
@@ -1661,6 +1687,8 @@ import {validateVisual,renderVisual} from './visual-hints.mjs';
   $('#cropCancelBtn').addEventListener('click',closePhotoCrop);
   $('#cropResetBtn').addEventListener('click',()=>{if(cropSession?.decoded){cropSession.rect=fullCrop();paintCrop();}});
   $('#cropUseBtn').addEventListener('click',usePhotoCrop);
+  $('#cropRotateBtn').addEventListener('click',rotatePhotoCrop);
+  $('#cropRetakeBtn').addEventListener('click',()=>{const origin=cropSession?.origin;closePhotoCrop();if(origin==='camera')openPreferredCamera();else openDevicePhotoPicker(false);});
   $('#cropStage').addEventListener('pointerdown',startCropDrag);
   $('#cropStage').addEventListener('pointermove',moveCropDrag);
   for(const type of ['pointerup','pointercancel','lostpointercapture'])$('#cropStage').addEventListener(type,finishCropDrag);

@@ -303,3 +303,14 @@
 .web-ad-banner{max-width:970px;margin:32px auto 0;padding:12px 0;text-align:center;min-width:0;border-top:1px solid #e7e4ef}
 .web-ad-label{display:block;color:#686477;font-size:11px;margin-bottom:8px}
 .web-ad-unit{display:block;width:100%}
+
+/* v114: restore the crop editor required by the existing photo pipeline. */
+.crop-panel{max-width:600px;max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px)}
+.crop-stage{position:relative;overflow:hidden;touch-action:none;user-select:none;margin:0 auto 14px;width:min(100%,var(--crop-width,100%),var(--crop-vh,48vh));width:min(100%,var(--crop-width,100%),var(--crop-dvh,48dvh));background:#202333}
+.crop-stage canvas{display:block;width:100%;height:auto;touch-action:none}
+.crop-selection{position:absolute;box-sizing:border-box;border:2px solid white;box-shadow:0 0 0 3000px rgba(0,0,0,.55);cursor:move;touch-action:none}
+.crop-selection span{position:absolute;width:26px;height:26px;border:3px solid #fff;background:#8272e5;border-radius:50%;touch-action:none;box-shadow:0 0 3px #222}
+.crop-selection [data-crop-corner="nw"]{top:0;left:0;transform:translate(-20%,-20%);cursor:nwse-resize}
+.crop-selection [data-crop-corner="ne"]{top:0;right:0;transform:translate(20%,-20%);cursor:nesw-resize}
+.crop-selection [data-crop-corner="sw"]{bottom:0;left:0;transform:translate(-20%,20%);cursor:nesw-resize}
+.crop-selection [data-crop-corner="se"]{bottom:0;right:0;transform:translate(20%,20%);cursor:nwse-resize}
